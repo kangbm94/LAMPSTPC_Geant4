@@ -1,0 +1,45 @@
+#pragma once
+
+#include "LAMPSGenfitTrack.hh"
+#include "TPCHelixTrack.hh"
+#include <filesystem>
+#include <memory>
+#include <string>
+
+class TTree;
+class TGeoManager;
+struct TPCEvent;
+namespace genfit { class ConstField; }
+
+/// Loads the TGeo geometry and magnetic field, converts TPC clusters into GenFit
+/// measurements and records refit results. Run on the event writer thread
+/// because TGeo uses the current navigator.
+class GenfitManager {
+public:
+    GenfitManager();
+    ~GenfitManager();
+    GenfitManager(const GenfitManager&) = delete;
+    GenfitManager& operator=(const GenfitManager&) = delete;
+
+    void Initialize(const std::filesystem::path& geometry, double bzTesla,
+                    const std::string& covariance = "cluster", TPCFitOptions fit = {},
+                    int absPdg = 211);
+    LAMPSGenfitHit MakeHit(const TPCHitCluster& cluster, int index,
+                           const TPCHelixTrack& seed) const;
+    LAMPSGenfitTrack MakeTrack(const TPCHelixTrack& seed,
+                               const std::vector<TPCHitCluster>& clusters) const;
+    void Bind(TTree& tree);
+    std::size_t Process(TPCEvent& event);
+
+private:
+    /// Selects how to compute the measurement covariance for each GenFit hit.
+    enum class Model { Cluster, Adaptive, Constant };
+    Model model_ = Model::Cluster;
+    TPCFitOptions fit_;
+    int absPdg_ = 211;
+    double bz_ = 0.;
+    std::unique_ptr<TGeoManager> geometry_;
+    std::unique_ptr<genfit::ConstField> field_;
+    std::vector<int> status_, pdg_;
+    std::vector<double> x_, y_, z_, px_, py_, pz_, chi2_, ndf_;
+};

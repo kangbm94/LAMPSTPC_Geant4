@@ -1,0 +1,44 @@
+\documentclass[11pt,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,tikz}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{25435A}
+\definecolor{flow}{HTML}{006D69}
+\definecolor{wash}{HTML}{EFF6F6}
+\definecolor{line}{HTML}{678191}
+\begin{document}
+\begin{tikzpicture}[
+  stage/.style={draw=ink,line width=.65pt,fill=wash,minimum width=5.35cm,
+    minimum height=.70cm,inner sep=2pt,font=\small\bfseries},
+  opt/.style={stage,fill=white,dash pattern=on 3pt off 2pt},
+  job/.style={draw=ink,line width=.55pt,minimum width=3.95cm,minimum height=.63cm,
+    inner sep=2pt,font=\small},
+  down/.style={draw=flow,line width=.9pt,-{Stealth[length=2.2mm,width=1.9mm]}},
+  guide/.style={draw=line,line width=.7pt,densely dotted},
+  note/.style={anchor=west,font=\small,inner sep=0pt}]
+\node[stage] (a) at (0,0) {Pad hits};
+\node[stage] (b) at (0,-1.07) {Hit clustering};
+\node[stage] (c) at (0,-2.41) {Hybrid pattern recognition};
+\node[opt]   (d) at (0,-3.75) {Secondary Hough search};
+\node[stage] (e) at (0,-4.82) {Helix fit};
+\node[opt]   (f) at (0,-5.89) {Cluster selection and refit};
+\node[opt]   (g) at (0,-6.96) {Energy loss correction};
+\node[stage] (h) at (0,-8.03) {ROOT output};
+\foreach \s/\t in {a/b,b/c,c/d,d/e,e/f,f/g,g/h}{\draw[down] (\s.south)--(\t.north);}
+\foreach \s in {a,b,d,e,f,g,h}{\draw[guide] (\s.east)--++(1.02,0);}
+\node[note] at (3.87,0) {Pad ID, deposited energy \(E_{\rm dep}\) and \(z\) position};
+\node[note] at (3.87,-1.07) {Combine neighboring pad hits into space points.};
+\node[job] (follow) at (5.85,-2.01) {1. Track following};
+\node[job] (hough) at (5.85,-2.81) {2. Hough transform};
+\draw[guide] (c.east)--(3.3,-2.41);
+\draw[line,line width=.65pt] (follow.west)--(3.3,-2.01)--(3.3,-2.81)--(hough.west);
+\node[note] at (8.22,-2.01) {Follow candidates inward.};
+\node[note] at (8.22,-2.81) {Vote for arcs through the beam axis.};
+\node[note] at (3.87,-3.75) {\textit{Optional.} Find tracks among unassigned clusters.};
+\node[note] at (3.87,-4.82) {Fit all accepted seeds by minimizing \(\chi^2\).};
+\node[note,align=left] at (3.87,-5.89) {Remove outlying clusters and refit the helix by default.\\
+  Optionally add compatible free clusters and refit.};
+\node[note] at (3.87,-6.96) {Estimate momentum at the first fitted point.};
+\node[note] at (3.87,-8.03) {Save the helix, correction status and fitted momentum.};
+\end{tikzpicture}
+\end{document}

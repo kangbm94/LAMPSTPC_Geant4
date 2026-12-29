@@ -1,0 +1,2020 @@
+% Build with latexmk -pdf LAMPSTPCTracking.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=22mm]{geometry}
+\usepackage{lmodern,amsmath,upquote,microtype,booktabs,tabularx}
+\usepackage{graphicx,fancyvrb}
+\graphicspath{{figures/}}
+\usepackage[hidelinks,linktoc=all,pdfusetitle]{hyperref}
+\hypersetup{pdfsubject={Reconstruction workflow, secondary Hough search, helix fitting and GenFit propagation}}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\unit}[1]{\,\mathrm{#1}}
+\newcommand{\src}[1]{\par\medskip\noindent{\footnotesize\textit{Source}\enspace #1\par}}
+\newcommand{\example}[1]{\par\medskip\noindent\textbf{#1.}\enspace}
+\newenvironment{data}{\par\medskip\noindent\small\setlength{\tabcolsep}{5pt}%
+  \renewcommand{\arraystretch}{1.12}\ignorespaces}{\par\medskip}
+
+\title{LAMPS TPC Tracking}
+\author{Byungmin Kang}
+\date{}
+
+\begin{document}
+\maketitle
+
+\renewcommand{\contentsname}{Table of contents}
+\pdfbookmark[1]{\contentsname}{contents}
+\tableofcontents
+\clearpage
+
+\section{Analysis Overview}\label{sec:flow}
+A charged particle leaves a trail of ionization in the time projection
+chamber (TPC). The pad signals sample that trail at successive layers.
+Reconstruction uses the measured positions to find the particle's path
+and estimate its momentum in the solenoidal field.
+
+\subsection{Workflow}
+\begin{center}
+\includegraphics[width=\linewidth]{Workflow.pdf}
+\end{center}
+\noindent{\small Dashed boxes mark optional stages. The two searches in hybrid mode share the same input clusters.\par}
+
+\begin{enumerate}
+\setlength{\itemsep}{3pt}\setlength{\parsep}{0pt}
+\item \textbf{Pad hits.} Each hit supplies a pad address, deposited
+energy and longitudinal position \(z\). The pad address fixes the
+transverse position.
+\item \textbf{Hit clustering.} Link neighboring hits on one layer and
+use the energy-weighted centroid of each group as a space point.
+\item \textbf{Pattern recognition.} Run track following first and the
+Hough transform second. Rank both sets of candidates together and
+assign each cluster to at most one track.
+\item \textbf{Secondary tracking.} Use a second Hough search to find
+arcs among unused clusters without requiring a beam-axis crossing.
+\item \textbf{Helix fit.} Adjust the trajectory to minimize the weighted
+residuals in the transverse plane and along \(z\).
+\item \textbf{Cluster selection and refit.} By default, remove one outlying
+cluster at a time and refit the helix. If assignment is enabled, add
+compatible free clusters afterward and refit the affected tracks.
+\item \textbf{Energy loss correction.} By default, GenFit accounts for
+material along the path and estimates momentum at the first fitted point.
+\item \textbf{ROOT output.} Save the cluster assignments, helix parameters,
+fit quality and correction status together with the momentum estimates.
+\end{enumerate}
+
+\newpage
+\section{Hit clustering}\label{sec:hits}
+The simulation groups deposits on a single pad within \(5\unit{mm}\) in \(z\) by default.
+Tracking combines pad hits on one layer into clusters for pattern recognition and fitting.
+A pad hit carries its pad address, position and deposited energy.
+Clustering uses these quantities alone. Raw deposits and simulated particle
+identities play no role in deciding which hits belong together.
+
+\subsection{Clustering algorithm}
+\begin{enumerate}
+\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}
+\item \textbf{Sort by \(z\).} Process hits in increasing \(z\) and keep the latest hit on each pad.
+\item \textbf{Link nearby hits.} Compare each new hit with the latest hit on
+its own pad and on each adjacent pad. Link a pair if
+\(\lvert z_i-z_j\rvert\leq\Delta z_{\max}\) (default \(15\unit{mm}\)).
+\item \textbf{Merge linked groups.} Each connected group forms a cluster.
+An isolated hit forms its own cluster. Links cannot skip empty pads or physical gaps.
+\item \textbf{Compute the centroid.} Sum each cluster's energy and find its energy-weighted position.
+\end{enumerate}
+\noindent\makebox[\linewidth]{\includegraphics[width=.74\linewidth]{Clustering.pdf}}\par
+\noindent{\small\textbf{Across rows on layer 0.} Neighbors differ by \(4\), \(8\) and
+\(7\unit{mm}\) in \(z\). All three pairs pass the \(15\unit{mm}\) cut, so the
+four hits form one cluster spanning \(19\unit{mm}\).\par}
+\smallskip
+\noindent\makebox[\linewidth]{\includegraphics[width=.89\linewidth]{ClusteringZ.pdf}}\par
+\noindent{\small\textbf{Along \(z\) on one pad.} Each dot is a pad hit. The \(15\unit{mm}\) gap
+passes the inclusive cut, so cluster A spans \(25\unit{mm}\).
+The \(17\unit{mm}\) gap breaks the chain. Cluster B starts at \(z=42\unit{mm}\).\par}
+
+\subsection{Clustering across TPC sections}
+
+By default, adjacent edge rows can link across sectors, including 8 to 1.
+Rows \(-1\) and \(+1\) touch in layers 0--37 but a gap separates them in layers 38--41.
+The example below follows cluster 164 in pion event 0 across the boundary between sectors 8 and 1.
+\par\smallskip\noindent\makebox[\linewidth]{\includegraphics[width=.81\linewidth]{SectorCrossing.pdf}}\par
+\noindent{\small\textbf{Cluster 164.} Six hits on three shaded pads share one centroid (diamond).
+At right, solid lines link hits, the dashed line marks the sector boundary
+and the dotted line marks the energy-weighted \(z\).\par}
+
+\newpage
+\subsection{Cluster position and resolution}\label{sec:centroid}
+The sector crossing on the previous page produces several measurements on
+the same pad. All six enter the centroid individually, including the small
+deposit at \(z=-41.03\unit{mm}\).
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrr@{}}
+\toprule
+Hit index & Sector & Row & \(x\) (mm) & \(y\) (mm) & \(z\) (mm) & \(E\) (eV)\\ \midrule
+821 & 8 & \(+34\) & 121.81 & \(-286.91\) & \(-43.66\) & 79.5\\
+204 & 1 & \(-34\) & 116.74 & \(-289.01\) & \(-50.74\) & 318.0\\
+205 & 1 & \(-34\) & 116.74 & \(-289.01\) & \(-46.20\) & 159.0\\
+206 & 1 & \(-34\) & 116.74 & \(-289.01\) & \(-41.03\) & 26.5\\
+207 & 1 & \(-33\) & 113.75 & \(-288.11\) & \(-56.57\) & 106.0\\
+208 & 1 & \(-33\) & 113.75 & \(-288.11\) & \(-51.70\) & 159.0\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent Each hit contributes to the centroid in proportion to its deposited energy.
+\[
+ E_C=\sum_{j\in C} E_j,\qquad w_j=\frac{E_j}{E_C},\qquad
+ \mathbf P_C=\sum_{j\in C}w_j\mathbf p_j .
+\]
+The sector-crossing example gives \(E_C=848\unit{eV}\) and
+\(\mathbf P_C=(116.28,-288.53,-49.83)\unit{mm}\).
+
+The nominal resolution assumes independent local pad errors
+\(3.5/\sqrt{12}\unit{mm}\) and \(10.5/\sqrt{12}\unit{mm}\) in the transverse and
+radial directions, respectively. The default per-pad \(z\) uncertainty is
+\(1\unit{mm}\). The tracker rotates each covariance into global coordinates before
+combining them as \(V_C=\sum_j w_j^2 V_j\). The output stores the three
+standard deviations and the \(xy\) covariance. The fit in
+Section~\ref{sec:fit} uses a separate track-dependent resolution.
+
+\subsection{Choosing the pairwise \texorpdfstring{\(z\)}{z} cut}
+Geant4 first combines deposits on a single pad.
+Tracking applies its own cut to pairs of those hits. In the example below,
+ten hits in layer 26 span \(25.40\unit{mm}\). The lowest hit (filled circle)
+is \(7.14\unit{mm}\) from its nearest eligible neighbor.
+\begin{center}
+\includegraphics[width=.91\linewidth]{PairCut.pdf}
+\end{center}
+\noindent At \(15\unit{mm}\), all ten hits belong to cluster 178 with
+\(\bar z=52.13\unit{mm}\) (dashed line). At \(5\unit{mm}\), hit 882 becomes
+a separate cluster. The other nine remain connected.
+
+\example{Diagnosing a split}
+Inspect the shortest link between the two groups. A large separation
+between their centroids can occur even for one continuous track at a steep
+dip angle. Conversely, a single close pair can connect deposits from two
+tracks. Check the neighboring layers for evidence of two distinct paths
+before increasing the cut. Appendix~\ref{sec:usage} shows how to inspect
+the links in an event.
+\newpage
+\section{Tracking}\label{sec:tracking}
+Tracking starts with a set of three-dimensional clusters on the pad
+layers. A candidate is an ordered list of clusters that could lie on one
+trajectory. Several candidates can share a cluster during the search.
+The tracker resolves these conflicts before the final helix fit.
+
+\subsubsection{Hybrid pattern recognition}
+The default search combines two ways of finding a trajectory. The
+methods run in sequence and both see the full set of clusters.
+
+\begin{enumerate}
+\item \textbf{Track following runs first.} Starting in the less crowded
+outer layers, it uses the latest points on a candidate to predict the
+next point inward. This local prediction can follow an arc that misses
+the beam axis.
+\item \textbf{The Hough transform runs second.} Clusters vote for
+circles through the beam axis. A peak identifies a possible transverse
+arc. The variation of \(z\) along the arc separates trajectories that
+overlap in the transverse view.
+\end{enumerate}
+
+\noindent Either method can also run alone. By default a candidate needs
+at least six distinct layers and may skip at most two consecutive layers.
+The transverse and longitudinal matching tolerances are
+\(T_{xy}=7\unit{mm}\) and \(T_z=12\unit{mm}\).
+
+\subsubsection{Selecting candidates}
+The selector sorts each candidate's clusters by layer, rejects repeated
+layers and removes duplicate lists. When both methods propose the same
+list, the tracker keeps the first copy and credits track following.
+A particle that curls back through a layer may produce several candidates.
+
+For each distinct list the tracker calculates an initial helix, called a
+seed. Longer lists with smaller residuals rank higher. As the selector
+accepts seeds, it removes their clusters from competing lists and checks
+whether the shortened candidates remain viable. A Hough candidate can
+therefore outrank a different track-following candidate even though it
+was proposed later.
+
+\subsubsection{From selected seeds to fitted tracks}
+The optional secondary search uses only unassigned clusters. It allows
+a free circle center and can add tracks without displacing the accepted
+seeds. The tracker then fits every accepted seed by minimizing
+\(\chi^2\), updating the position uncertainties as the helix changes.
+
+Cluster selection removes outliers from existing tracks by default.
+An optional search then fills gaps or extends tracks at either end.
+Disabling both steps preserves the original cluster assignments.
+
+The fitted helix gives one momentum over the measured arc. The default
+GenFit refit uses the final cluster list to estimate the momentum at
+the first measurement. Section~\ref{sec:energy} describes that refit.
+
+\newpage
+\subsection{Track following}\label{sec:following}
+Track following starts at the outermost occupied layers and tries
+the least crowded clusters first. It counts same-layer neighbors within
+\(21\unit{mm}\) in \(xy\) and \(24\unit{mm}\) in \(z\). For initial pairs \(g=1,2,3\)
+layers apart, the radius must decrease by at least \(2\unit{mm}\). The
+transverse separation and absolute \(z\) difference must be at most
+\(27g\unit{mm}\) and \(75g\unit{mm}\), respectively.
+
+\begin{center}
+\includegraphics[width=.99\linewidth]{TrackFollowing.pdf}
+\end{center}
+\noindent{\small\textbf{Following a track inward.} Gray arcs mark layer boundaries.
+Arrows lead from the seed pair on layers 40 and 39 to layer 36. The dashed
+arrow predicts the next position. The filled circle marks the selected
+cluster in both views. The cross marks the prediction and the ellipse
+encloses the accepted residuals.\par}
+
+\subsubsection{Predicting the next cluster}
+At radius \(\rho=\sqrt{x^2+y^2}\), the finder predicts the azimuth
+\(\varphi\) and height \(z\) by linear extrapolation in \(\rho\).
+It uses the latest point and a point up to three steps back. The radius
+must decrease by at least \(1\unit{mm}\). Write \(\Delta\varphi\) and
+\(\Delta z\) for the measured values minus the predictions, wrapping
+\(\Delta\varphi\) into \([-\pi,\pi]\). With \(u=\rho\,\Delta\varphi\) and local slope \(m=dz/d\rho\),
+the matching score is
+\[
+ Q=\left(\frac{\rho\,\Delta\varphi}{T_{xy}}\right)^2+
+   \left(\frac{\Delta z}{T_z+2\unit{mm}\,|m|}\right)^2.
+\]
+For a gap of \(g\) layers from the last point, choose the smallest
+\(Q\) satisfying \(\sqrt Q<1+0.25(g-1)\). With only two points, multiply
+the limit by 1.3 to allow for the less precise prediction.
+
+\example{Layer 36 to layer 35}
+Using layers 39 and 36, the finder predicts \(z=-402.71\unit{mm}\)
+at the radius of cluster 116. The measured value is \(-403.12\unit{mm}\).
+With \(m=0.118\), the residuals in mm give
+\[
+ \sqrt{Q}=\sqrt{\left(\frac{-1.37}{7}\right)^2+
+ \left(\frac{-0.41}{12+2(0.118)}\right)^2}\simeq 0.20 .
+\]
+Only cluster 116 of the five clusters on layer 35 passes the limit of 1
+for \(g=1\). The finder adds it to the path and updates the prediction
+for layer 34.
+
+If no cluster qualifies, the finder continues inward until the gap
+exceeds the allowed limit. Each path with enough clusters enters the
+common selection. The Hough search can still use every cluster on that
+path.
+
+\newpage
+\subsection{Hough transform}\label{sec:hough}
+The finder searches for circular arcs that pass through the beam axis
+\(O=(0,0)\) in the transverse plane. A single cluster \(P\) leaves many
+possible circles through \(O\) and \(P\). Their centers lie on the
+perpendicular bisector of the chord \(OP\). The Hough transform represents
+this family by one curve in a plane of two track parameters.
+
+\begin{center}
+\includegraphics[width=.98\linewidth]{HoughGeometry.pdf}
+\end{center}
+\noindent{\small\textbf{From one arc to one peak.} The three ideal clusters
+on the left lie on the circle defined by the highlighted peak on the next page.
+On the right, each curve gives the circles through \(O\) and one cluster.
+The open circle marks their common solution. The dots at \(k=0\) give
+the three chord azimuths.\par}
+
+\example{Geometry of the chord}
+Let \(\alpha\) be the azimuth of the outgoing tangent at \(O\), measured
+from \(+x\). For a circle of radius \(R\), define the signed inverse
+diameter \(k=\epsilon/(2R)\), with \(\epsilon=+1\) for counterclockwise
+motion and \(-1\) for clockwise motion. The center lies one radius along
+the normal to the tangent, at \(C=\epsilon R(-\sin\alpha,\cos\alpha)\).
+
+For a cluster \(P=(\rho\cos\varphi,\rho\sin\varphi)\), the chord \(OP\)
+has length \(\rho\) and makes a signed angle \(\delta=\varphi-\alpha\)
+with the tangent. The equal radii \(CO\) and \(CP\) form an isosceles
+triangle. The directed angle from \(CO\) to \(CP\) is \(2\delta\).
+Bisecting this angle gives a right triangle with opposite side \(\rho/2\)
+and hypotenuse \(R\). Including the turn direction gives
+\[
+ \sin(\varphi-\alpha)=\epsilon\,\frac{\rho}{2R}=k\rho .
+\]
+
+\example{From a cluster to a voting curve}
+On the outgoing arc the distance from \(O\) increases, so
+\(|\delta|<\pi/2\). This selects the principal branch of the inverse sine.
+For each trial \(k\), cluster \(i\) votes at
+\[
+ \alpha_i(k)=\varphi_i-\arcsin(k\rho_i)\pmod{2\pi},
+ \qquad |k\rho_i|<1 .
+\]
+At \(k=0\) the trajectory is a straight line and \(\alpha_i=\varphi_i\).
+For the clockwise arc above, \(k<0\), so the tangent azimuth exceeds the
+chord azimuth. Clusters on the same ideal arc give the same \(\alpha\)
+at the true \(k\). Measurement errors spread this intersection over nearby
+bins in the voting histogram.
+
+\newpage
+\subsubsection{Hough voting and longitudinal selection}
+The scan uses 401 values of \(k\) from \(-1/210\) to \(+1/210\unit{mm^{-1}}\).
+For each valid \(k\), the cluster marks its layer in the nearest of 720 angular
+bins and both neighbors. Each layer counts once per bin. The finder ranks
+peaks by layer count, suppresses those within three angular bins and four
+\(k\) bins of a selected peak, and keeps up to 96 peaks.
+
+\begin{center}
+\includegraphics[width=.99\linewidth]{HoughVoting.pdf}
+\end{center}
+\noindent{\small\textbf{Hough votes.} Each cluster traces a curve.
+Darker bins have votes from more layers. The right panel gives counts near
+the circled peak. Both vertical axes show \(k\) in \(10^{-3}\unit{mm^{-1}}\).\par}
+
+\example{Reading the peak}
+At \(\alpha=65.5^\circ\) and \(k=-1.405\times10^{-3}\unit{mm^{-1}}\), all 41
+layers of the illustrated arc vote for the boxed bin. This gives a clockwise arc with
+\(R\simeq356\unit{mm}\). For the ideal point \(P_3\) on the previous page,
+\(\rho_3=500\unit{mm}\) gives \(\delta_3=\arcsin(-0.7025)\simeq-44.6^\circ\)
+and \(\varphi_3\simeq20.9^\circ\). Peak suppression removes the two nearby
+bins with 41 votes.
+
+\example{Separating tracks in \(z\)}
+For each peak, require \(\cos(\varphi-\alpha)>0\) and transverse residual
+\(|u|\leq T_{xy}\), where \(u=\rho[\sin(\varphi-\alpha)-k\rho]\).
+The central angle \(2\delta\) gives the arc length from the beam axis,
+\(s_b=2R|\delta|=\arcsin(k\rho)/k\), with \(s_b=\rho\) at \(k=0\).
+Pairs separated by at least three layers and \(15\unit{mm}\) in
+\(s_b\) define trial lines \(z=a+m s_b\) under the default settings.
+For each line the best cluster per layer must satisfy
+\[
+ Q=\left(\frac{u}{T_{xy}}\right)^2+
+   \left(\frac{z-a-m s_b}{T_z+2\unit{mm}\,|m|}\right)^2\leq 1.
+\]
+Choose the longest run allowed by the layer-gap rule, breaking ties
+by the lowest sum of \(Q\). Remove that run and repeat the line search to
+separate tracks that overlap in \(xy\) but differ in \(z\).
+
+
+\newpage
+\subsection{Seed construction and cluster assignment}\label{sec:seeds}
+The seed fit takes groups of \(\max(1,\lfloor N/5\rfloor)\)
+clusters at the beginning, middle and end of each ordered proposal.
+Averaging the circle equation \(x^2+y^2=2c_x x+2c_y y+b\) in each group
+gives three equations for the center and \(b\). The seed radius is the mean
+distance of all \(N\) clusters from the center. Unwrapping their azimuths
+gives the sense and arc lengths. A line fit of \(z\) against \(s\) gives
+\(z_0\) and \(\tan\lambda\). Degenerate seeds are rejected.
+
+The selector computes the seed RMS \(D\) from radial and longitudinal
+residuals at the transverse projections. The default cut and ranking are
+\[
+ D=\sqrt{\frac{1}{N}\sum_i[(\Delta r_i)^2+(\Delta z_i)^2]}
+ \leq 9\unit{mm},\qquad
+ \text{score}=\frac{N}{1+0.035\,D/\mathrm{mm}} .
+\]
+In descending score order, each proposal loses clusters already claimed by
+accepted tracks. It must retain at least six clusters and strictly more than
+half its original members. If its membership changes, the selector checks
+the gaps, rebuilds the seed and repeats the RMS cut. A cluster belongs to
+at most one accepted track.
+
+\subsection{Secondary tracking}
+\label{sec:secondary}
+A displaced arc can miss the beam axis. The secondary Hough transform
+allows the circle center to vary freely. It groups the remaining clusters
+by layer and requires at least six clusters by default. Each trial endpoint pair
+must span at least six layers, including the endpoints. The scan below
+repeats for each eligible pair. This limits the number of pairs to test.
+With \(N\) unassigned clusters there are at most \(N(N-1)/2\) endpoint
+pairs. Restricting this search to the remaining clusters reduces the
+number of trials quadratically.
+
+\example{Construct the chord}
+Choose endpoints \(A\) and \(B\) in order of increasing layer. Translate
+the origin to their midpoint \(M\) and rotate the local \(x\) axis along
+\(AB\). Then \(A=(-d,0)\), \(B=(d,0)\) and \(2d=|AB|\). Positive local \(y\)
+points left when looking from \(A\) toward \(B\). The signed height \(h\)
+of the minor arc above the midpoint is its \emph{sagitta}. The center \(C\)
+lies on the perpendicular bisector. Equating its distances to \(A\) and
+\((0,h)\) gives
+\[
+ C=\left(0,\frac{h^2-d^2}{2h}\right),\qquad
+ R=\frac{d^2+h^2}{2|h|},\qquad 0<|h|\le d .
+\]
+For \(n=\max(1,\lceil d/T_{xy}\rceil)\), try \(h_j=jd/n\) for
+\(j=-n,\ldots,n\). The middle bin \(j=0\) represents a straight chord.
+Only the height varies for a fixed pair. Changing the pair moves the
+perpendicular bisector and frees the circle center from the beam axis.
+
+\example{Test an intermediate cluster}
+For a curved trial, set \(\beta=2\arctan(h/d)\). The arc length is
+\(S=2d\beta/\sin\beta\) and the signed transverse residual of point \(P\)
+is \(u=\operatorname{sgn}(h)(|P-C|-R)\). For a straight chord, use \(S=2d\)
+and \(u=y\). Project \(P\) onto the trial and let \(f\) be the fraction
+of \(S\) measured from \(A\). With slope \(m=(z_B-z_A)/S\), require
+\(0\le f\le1\) and
+\[
+ Q=\left(\frac{u}{T_{xy}}\right)^2+
+ \left(\frac{z-z_A-f(z_B-z_A)}{T_z+2\unit{mm}\,|m|}\right)^2\le1.
+\]
+Keep the smallest \(Q\) per layer. A run may skip at most two consecutive
+layers. Count both endpoints and select the bin with the most layers,
+breaking ties by the smallest sum of \(Q\). The common selector ranks
+the resulting proposals separately and appends accepted tracks after the
+first pass.
+
+\newpage
+\subsubsection{How two arcs tie in the layer vote}
+The panels follow one endpoint pair through the scan. Two trial arcs
+collect the same number of layers. Their total residual scores decide
+which one becomes a seed.
+\begin{center}
+\includegraphics[width=\linewidth]{SecondaryHough.pdf}
+\end{center}
+\noindent{\small The first panel shows detector \(xy\) with beam axis \(O\).
+In panel 2, the solid curve is the winning trial and dashed curves are
+alternative heights. Panel 3 magnifies the acceptance test near the unit
+circle. Panel 4 shows a window of the scan. Gray bars count possible layers
+before the gap check. Only black bars reach \(B\) with an allowed gap.\par}
+
+\example{Read the scan}
+Clusters 321 and 468 lie on layers 12 and 33. Their half-chord
+\(d=195.47\unit{mm}\) gives \(n=28\), hence 57 bins spaced by
+\(6.98\unit{mm}\). Two bins reach 21 layers.
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrl@{}}
+\toprule
+Bin \(j\) & \(h_j\) (mm) & \(S\) (mm) & Layers & \(\sum Q\) & Decision\\ \midrule
+\(-16\) & \(-111.70\) & 471.14 & 21 & 2.318 & Selected\\
+\(-15\) & \(-104.71\) & 461.90 & 21 & 4.175 & Higher cost\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent In bin \(-16\), cluster 456 on layer 30 misses the arc by
+\(2.054\unit{mm}\) in \(xy\) and \(13.645\unit{mm}\) in \(z\).
+The combined \(Q=1.0007\) excludes it even though both residuals pass
+their individual limits. The jump from layer 29 to 31 is allowed.
+The 19 interior clusters and two endpoints give the winning seed.
+
+\example{Interpreting the second search}
+A displaced arc can benefit from the free circle center. A primary
+particle missed by the first search can also be recovered. The search
+that found a track therefore does not establish where the particle
+was produced.
+\newpage
+\subsection{Helix definition}\label{sec:helix}
+The tracker orders the seed clusters from inner to outer layers. The transverse
+arc length \(s\) starts at the projection of the first assigned cluster onto
+the fitted circle. With center \((c_x,c_y)\), radius \(R>0\), and sense
+\(\epsilon=\pm1\), the position is
+\[
+ \phi(s)=\phi_0+\epsilon\,s/R,\qquad
+ \mathbf H(s)=
+ \begin{pmatrix}
+ c_x+R\cos\phi(s)\\ c_y+R\sin\phi(s)\\ z_0+s\tan\lambda
+ \end{pmatrix}.
+\]
+The starting angle \(\phi_0\) is measured from \(+x\) about the circle
+center. A positive sense means counterclockwise motion in \(xy\).
+At \(s=0\) the height is \(z_0\). The pitch angle \(\lambda\) is measured
+from the transverse plane, so the longitudinal slope is \(\tan\lambda\).
+
+\begin{center}
+\includegraphics[width=.98\linewidth]{Helix.pdf}
+\end{center}
+\noindent{\small Open circles mark the assigned clusters.
+The fitted helix projects to a circular arc in \(xy\) and a straight line in
+\((s,z)\). Both views use the same cluster order.\par}
+
+\subsubsection{Path length and measured energy deposit}
+For a transverse span \(S\) between the first and last projected clusters,
+the 3D length is \(L=S/\cos\lambda\). The file records \(E=\sum_C E_C\)
+and \(dE/dx=E/L\) in eV/mm. This estimate includes gaps along the path
+and has no correction for uncollected charge or the two endpoints.
+
+The measured arc begins and ends at the projected clusters. Using the
+straight chord between the endpoints would underestimate the path length
+and overestimate \(dE/dx\), especially for tightly curved tracks.
+
+\subsubsection{Momentum from curvature}
+In a uniform axial field, a particle with charge \(q\) in units of the
+elementary charge has
+\[
+ p_T\, [\mathrm{GeV}/c]=0.2998\,|q|\,|B_z\,[\mathrm T]|\,R\,[\mathrm m],
+ \qquad p_z=p_T\tan\lambda,\qquad p=\frac{p_T}{\cos\lambda}.
+\]
+When the cluster order follows the flight direction, the charge sign is
+\(-\epsilon\,\operatorname{sgn}(B_z)\). Reversing the order reverses this
+inference.
+
+For a fixed field and charge, the fractional uncertainty in \(p_T\) follows
+that of the radius. A short arc can constrain the local direction well
+while leaving the radius poorly determined. Section~\ref{sec:momperf}
+shows how the momentum resolution varies with measured length.
+\newpage
+\subsection{\texorpdfstring{\(\chi^2\)}{Chi2} fit}\label{sec:fit}
+For each seed, the fit adjusts the five helix parameters jointly, keeping the
+assigned clusters fixed. For each cluster, the fit uses the signed radial
+distance \(\Delta r_i\) from the fitted circle and the difference
+\(\Delta z_i\) between the measured height and the helix height at the
+same transverse projection. The ordered projections identify the turn.
+\[
+ \chi^2=\sum_{i=1}^N\left[
+   \frac{(\Delta r_i)^2}{\sigma_{xy,i}^2}
+   +\frac{(\Delta z_i)^2}{\sigma_{z,i}^2}\right],
+ \qquad \mathrm{ndf}=2N-5 .
+\]
+
+\subsubsection{Iterative weighting}
+In the adaptive fit, each cluster receives two widths
+from the current helix and the measured drift distance. The weights
+\(1/\sigma_{xy,i}^2\) and \(1/\sigma_{z,i}^2\) apply to different residuals.
+Section~\ref{sec:resolution} gives the functions and their dependence on
+the five helix parameters.
+
+Starting with the seed, the fitter holds the widths fixed throughout
+each minimization and then recomputes them. It stops when every width
+changes by less than \(0.1\%\) or after six passes. At the pass limit the
+last valid helix is kept.
+
+\subsubsection{Check the fit with pulls and probabilities}
+For the adaptive fit, the two signed pulls of cluster \(i\) are
+\[
+ a_i=\frac{\rho_i-R}{\sigma_{xy,i}},\qquad
+ b_i=\frac{z_i-H_z(s_i)}{\sigma_{z,i}},\qquad
+ \rho_i=\sqrt{(x_i-c_x)^2+(y_i-c_y)^2}.
+\]
+Positive \(a_i\) points outward from the fitted circle center. Positive
+\(b_i\) means the measurement lies above the helix. The widths include the
+common scale. In the constant-resolution mode the fitter projects the
+closest-point residual onto the radial and upward normals to the helix.
+The sum of \(a_i^2+b_i^2\) over all clusters gives the helix \(\chi^2\).
+The fit probability is the upper tail
+\(p=\Pr(\chi^2_{2N-5}\geq\chi^2_{\rm fit})\).
+
+\noindent The pulls include points used in the fit. Their widths can shrink
+as the track follows the data. Correlations, outliers and imperfect
+resolution estimates affect the probability distribution.
+These diagnostics describe the global helix fit.
+
+\subsection{Position resolution}\label{sec:resolution}
+The calibration uses simulated proton and pion tracks
+in electron mode. For each sampled cluster, fit the track once with the
+cluster and again without it. Including the cluster tends to pull the
+track toward the measurement. Omitting it adds uncertainty from predicting
+the missing point.
+
+Group the residuals by incidence angle, dip angle and drift distance.
+For each direction (\(xy\) or \(z\)), measure the central width of each
+distribution and take their geometric mean within each bin,
+\[
+ h=\tfrac12(Q_{84\%}-Q_{16\%}),\qquad
+ \widehat{\sigma}=\sqrt{h_{\rm in}\,h_{\rm out}} .
+\]
+Here \(Q\) denotes a percentile. The calibration fits the variance functions
+on the next page to \(\widehat{\sigma}^2\) in 154 bins. It minimizes the
+squared fractional difference between predicted and measured variances,
+giving more weight to bins with more clusters. The resulting coefficients
+stay fixed during tracking. Recalibrate the model if the
+gas, pad geometry or charge sharing changes.
+
+\newpage
+\subsubsection{Resolution as a function of the helix}
+For a measured cluster \(\mathbf P_i=(x_i,y_i,z_i)\), the adaptive
+model predicts the widths of two residuals. The transverse residual is the
+radial error relative to the \emph{track circle}. The longitudinal residual
+compares \(z_i\) with \(z_0+s_i\tan\lambda\) at the same transverse projection.
+Its width includes the uncertainty from that projection.
+
+\example{Local incidence}
+Let \(\mathbf c=(c_x,c_y)\) and let \(\mathbf u_i\) point from the circle
+center to the cluster in \(xy\). The projection \(\mathbf q_i\) and the
+unit track tangent \(\mathbf t_i\) are
+\[
+ \phi_i=\operatorname{atan2}(y_i-c_y,x_i-c_x),\quad
+ \mathbf u_i=(\cos\phi_i,\sin\phi_i),\quad
+ \mathbf q_i=\mathbf c+R\mathbf u_i,\quad
+ \mathbf t_i=\epsilon(-\sin\phi_i,\cos\phi_i).
+\]
+The layer normal points from the \emph{TPC axis} to \(\mathbf q_i\).
+The acute angle between this normal and the tangent is
+\[
+ \alpha_i=\operatorname{atan2}\!\left(
+ |\mathbf q_i\cdot\mathbf u_i|,\;|\mathbf q_i\cdot\mathbf t_i|\right)
+ =\operatorname{atan2}\!\left(
+ |R+c_x\cos\phi_i+c_y\sin\phi_i|,\;|c_y\cos\phi_i-c_x\sin\phi_i|\right).
+\]
+A radial crossing gives \(\alpha_i=0\). A grazing crossing approaches
+\(90^\circ\). For a circle through the beam axis,
+\(\sin\alpha_i=|\mathbf q_i|/(2R)\), so tighter curvature increases
+incidence at a fixed layer radius. The general expression also applies
+to displaced tracks.
+
+\example{Dip and drift}
+The pitch \(\lambda\) obeys
+\(\tan\lambda=p_z/p_T\). The drift distance uses the measured \(z_i\) and the readout position \(z_{\rm ro}\) (default \(-600\unit{mm}\)).
+Thus changing \(z_0\) alone changes the residual but leaves its weight
+unchanged for a fixed cluster. Reversing the sense or the sign of the
+dip also leaves the widths unchanged.
+
+\example{How to read the resolution functions}
+The model limits the incidence \(A\), absolute dip \(B\) and drift distance
+\(D\) before evaluating the variances.
+\[
+ A=\min(\alpha_i,45^\circ),\quad B=\min(|\lambda|,75^\circ),\quad
+ D=\min\!\left(|z_i-z_{\rm ro}|,1.2\unit{m}\right).
+\]
+Each variance combines a constant offset with terms for the three inputs.
+\[
+\begin{aligned}
+ V_{xy}={}&a_0
+ +\underbrace{a_1\tan^2 A+a_2\tan^4 A}_{\text{incidence}}
+ -\underbrace{a_3\sin^2 B}_{\text{dip}}
+ +\underbrace{a_4 e^{-D/L}+a_5 D^2}_{\text{drift}},\\[4pt]
+ V_z={}&b_0
+ +\underbrace{b_1\tan^2 A}_{\text{incidence}}
+ +\underbrace{(b_2-b_3\sin^2 B)\tan^2 B}_{\text{dip}}
+ +\underbrace{b_4 D}_{\text{drift}} .
+\end{aligned}
+\]
+The \(a_j\) and \(b_j\) are the calibration coefficients from the previous
+page. \(L\) sets the distance over which the exponential term falls by a
+factor of \(e\). Even at zero drift, that term contributes \(a_4\), so the
+transverse variance for a radial, zero-dip crossing there is \(a_0+a_4\).
+Here \(D\) and \(L\) are in metres and the widths are in mm. A common
+factor \(f\) scales both widths. Its default value is one.
+\[
+ \boxed{\sigma_{xy,i}=f\sqrt{V_{xy}},\qquad \sigma_{z,i}=f\sqrt{V_z}.}
+\]
+
+\example{Momentum and polar angle}
+In a uniform axial field, the radius grows with transverse momentum.
+For fixed charge and field, with polar angle \(\theta_p\) measured from \(+z\),
+\[
+ R\propto p_T,\qquad
+ |\lambda|=\left|\tfrac{\pi}{2}-\theta_p\right|.
+\]
+At fixed cluster position, momentum enters through the circle geometry
+and dip. There is no independent momentum or particle-species term.
+
+\newpage
+\subsubsection{How the three inputs change the fit weights}
+
+Each column varies one input while holding the others at
+\(\alpha=30^\circ\), \(|\lambda|=20^\circ\) and a drift of \(600\unit{mm}\).
+Dots mark this reference point. Dashed lines mark the input limits.
+The vertical scales differ across panels.
+\begin{center}
+\includegraphics[width=.99\linewidth]{Resolution.pdf}
+\end{center}
+\noindent{\small These curves evaluate the two width functions
+at unit scale. The flat portions show how the model handles values beyond
+its limits. They do not establish detector performance there.\par}
+
+\example{Incidence}
+As the track crosses a layer more obliquely, it spans a greater distance
+along the pad rows. Between \(0^\circ\) and \(45^\circ\), \(\sigma_{xy}\)
+more than doubles. At the larger angle, the same transverse residual
+contributes about one seventh as much to \(\chi^2\).
+
+\example{Dip}
+A steeper track spans more \(z\) for the same transverse path. From
+\(0^\circ\) to \(75^\circ\), \(\sigma_z\) grows by a factor of about seven,
+while \(\sigma_{xy}\) changes only slightly.
+
+\example{Drift}
+The longitudinal variance grows linearly with drift. In the transverse
+variance, the falling exponential dominates near the readout. The quadratic
+term produces a shallow minimum near \(850\unit{mm}\) followed by a small
+increase. Both curves describe reconstructed clusters and already include
+the simulated diffusion.
+
+\example{Read the reference point}
+Take \((c_x,c_y)=(150,150\sqrt{3})\unit{mm}\), \(R=300\unit{mm}\)
+and \(\mathbf P_i=(300,0,0)\unit{mm}\). The projected normal points along
+\(+x\) and the tangent makes \(30^\circ\) with it for \(\epsilon=+1\).
+With a \(20^\circ\) dip and the default readout plane, the dots in all
+three columns give \(\sigma_{xy}\approx0.51\unit{mm}\) and
+\(\sigma_z\approx0.62\unit{mm}\).
+
+\newpage
+\subsection{Cluster selection and refit}
+\label{sec:recovery}
+By default, the tracker removes the cluster with the largest combined
+pull \(\sqrt{P_{xy}^2+P_z^2}\) above 4 and refits the helix. It repeats
+until no pull exceeds the cut, the minimum of six clusters is reached,
+or a refit fails. The tracker retains every track. If a refit fails, it keeps
+the last successful fit and its cluster assignments.
+
+Assignment is off by default. When enabled, tracks search free clusters
+after removal. A rejected cluster can join a different track.
+The search extends up to \(400\unit{mm}\) beyond either endpoint.
+The search projects a cluster onto the circle, chooses the turn closest in
+\(z\) within the path window and tests
+\[
+ D_{\rm match}=\sqrt{\left(\frac{\Delta r}{7\unit{mm}}\right)^2+
+                       \left(\frac{\Delta z}{12\unit{mm}}\right)^2}\le1.
+\]
+The search collects all proposals before modifying any fit. The smallest
+score wins a contested cluster, with lower track index breaking an exact
+tie. Each changed track receives one refit with its original resolution
+settings. If the new order has a gap of at least half a turn or the fit
+fails, the original track keeps its membership and parameters. Track
+indices and pattern flags stay fixed.
+
+\subsection{Track ownership policy in Monte Carlo}\label{sec:truth}
+Monte Carlo (MC) truth provides a way to evaluate the reconstruction.
+It plays no role in choosing the clusters or fitting a trajectory.
+The default policy assigns ownership in two votes.
+
+\begin{enumerate}
+\item Each collected electron votes for the Geant4 track that produced
+its deposit. Sum these votes over all pads in a cluster. The track with
+the most electrons owns the cluster. A tied cluster abstains.
+\item Each owned cluster casts one vote for its owner. The reconstructed
+track is assigned to the particle with the most cluster votes. A tie
+leaves the track without a unique owner.
+\end{enumerate}
+
+The alternative electron vote sums electrons directly across the track.
+A large deposit on one pad can outweigh several small clusters in that
+vote. The default cluster vote gives each contributing cluster equal
+weight. Section~\ref{sec:purity} compares the two assignments.
+
+\subsubsection{Comparing reconstructed and generated momenta}
+A fair comparison requires the same particle and the same set of tracks
+for both estimates. Select tracks with a resolved match and a successful
+refit. Keep each track paired with its original helix. Report the fraction
+of successful refits alongside the resolution so that failures remain visible.
+
+For each estimate \(p_{\rm rec}\), form the fractional residual relative
+to the generated momentum \(p_{\rm gen}\) at production,
+\[
+ \delta=\frac{p_{\rm rec}-p_{\rm gen}}{p_{\rm gen}},\qquad
+ \sigma_{68}=\frac{Q_{84\%}(\delta)-Q_{16\%}(\delta)}{2}.
+\]
+The median measures the shift of the distribution. The half-width of the
+central 68\% measures its spread. A correction can improve one while
+leaving the other nearly unchanged.
+
+\example{Reference position}
+A secondary particle may travel through material before reaching the
+first active TPC layer. Even a perfect measurement of its momentum at
+that layer can fall below its production momentum. Check the reference
+position before interpreting a shift as a fit bias.
+
+\newpage
+\section{GenFit and energy loss correction}\label{sec:energy}
+\subsection{Choosing and using the correction}
+A helix describes the track with one curvature. As a particle loses energy
+in the detector, its momentum decreases and its trajectory bends more
+strongly in the same magnetic field. A fit that accounts for this change
+can estimate a different momentum at each measurement. LAMPS reports
+the result at the \textbf{first fitted measurement} and retains the global
+helix for comparison.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Choice & When to use it\\ \midrule
+GenFit (default) & Use the simulated material boundaries and a Kalman fit
+that combines measurements from both directions along the track.\\
+Standalone P20 filter & Study the approximation that the entire path is
+in uniform TPC gas. This filter works backward from the last cluster.\\
+Helix alone & Establish a baseline with the same cluster assignments
+and a single curvature throughout the measured arc.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\subsubsection{Before fitting}
+\begin{enumerate}
+\item \textbf{Match the detector.} Use the material geometry from the
+simulation and supply the same signed axial magnetic field separately.
+The field determines the momentum scale and the relation between bending
+and charge sign.
+\item \textbf{Choose a mass.} The standard GenFit setup assumes a singly
+charged pion. For a proton sample choose the proton mass. The same
+hypothesis applies to every track in a run. With mixed species, repeat
+the fit under each hypothesis to examine the sensitivity to mass.
+\item \textbf{Check the flight order.} Start with the final helix and
+its ordered clusters, including any recovered points. Verify the direction
+for curling or fragmented tracks. Reversing a track exchanges the ends
+at which the particle should have higher and lower momentum.
+\end{enumerate}
+
+\subsubsection{After fitting}
+Use one correction per track. GenFit already includes a Kalman filter.
+The separate P20 filter is an alternative. Neither changes which clusters
+belong to the track or uses the simulated owner to select its mass.
+
+Check convergence before using the momentum. A successful GenFit result
+requires a converged fit, no failed points, a finite \(\chi^2\) and positive
+degrees of freedom. For a failed refit the performance analysis falls back
+to the helix. Exclude those cases from a comparison of the two fits and
+report their count separately.
+
+\subsubsection{Measurement uncertainty in GenFit}
+By default GenFit takes the nominal cluster covariance from
+page~\pageref{sec:centroid}. With the adaptive model, the seed helix
+sets the space-point covariance to
+\(V_i=\operatorname{diag}(\sigma_{xy,i}^2,\sigma_{xy,i}^2,\sigma_{z,i}^2)\).
+These measurement errors stay fixed during the refit. Material effects
+contribute a separate uncertainty between measurements
+(Section~\ref{sec:filter}).
+
+\example{Where the estimate applies}
+The change from the helix momentum reflects both material transport
+and a new fit to the clusters. To estimate the production momentum,
+propagate from the first measurement to the production point through
+the intervening material.
+
+\medskip\noindent
+Appendix~\ref{sec:trackingcode} covers the tracking code and GenFit APIs.
+Appendix~\ref{sec:kalman} gives the assumptions and controls for the P20 filter.
+
+\newpage
+\subsection{How the Kalman filter fits a track}\label{sec:filter}
+The filter carries a trajectory estimate \(\mathbf x\) and its covariance \(P\)
+between clusters. On a local plane with axes \(u,v\) and normal coordinate
+\(n\), GenFit describes a charged particle by the state
+\[
+ \mathbf x=(q/p,\;du/dn,\;dv/dn,\;u,\;v)^\top .
+\]
+Here \(q/p\) sets the bending, the slopes give the direction and \(u,v\)
+locate the crossing. Each cluster measures position on this plane.
+
+\subsubsection{Predict the next crossing}
+Propagate the previous updated state (superscript \(+\)) through the
+field and material to predict the next state (superscript \(-\)),
+\[
+ \mathbf x_k^-=f_k(\mathbf x_{k-1}^+),\qquad
+ P_k^-=F_k P_{k-1}^+ F_k^\top+Q_k .
+\]
+The transport \(f_k\) includes the mean energy loss. Its local derivative
+\(F_k\) carries the previous uncertainty forward. The process noise \(Q_k\)
+accounts for random interactions along the path.
+
+\subsubsection{Update with the cluster}
+Let \(\mathbf m\) be the measured coordinates with covariance \(V\).
+The projection \(H\) selects the corresponding state coordinates.
+The difference between the measured and predicted positions is the
+innovation \(\mathbf r\). Its covariance \(S\) sets the Kalman gain \(K\),
+\[
+ \mathbf r=\mathbf m-H\mathbf x^-,\qquad
+ S=HP^-H^\top+V,\qquad K=P^-H^\top S^{-1}.
+\]
+The updated state and covariance are
+\[
+ \mathbf x^+=\mathbf x^-+K\mathbf r,\qquad P^+=(I-KH)P^- .
+\]
+A precise cluster pulls the crossing toward its measured position.
+Because the predicted position depends on curvature, \(P^-\) correlates
+position with \(q/p\). A position measurement can therefore change the
+momentum estimate as well.
+\begin{center}
+\includegraphics[width=.94\linewidth]{KalmanStep.pdf}
+\end{center}
+\noindent{\small Left, the backward pass of the standalone P20 filter.
+Right, a one-coordinate update. The prediction has variance \(4\unit{mm^2}\)
+and the measurement has variance \(1\unit{mm^2}\). The gain is \(4/5\), so
+the update moves \(80\%\) of the way from 100 to \(103\unit{mm}\), giving
+\(102.4\pm0.89\unit{mm}\).\par}
+
+\example{Using the whole track}
+GenFit linearizes the transport around a reference trajectory seeded by
+the helix. It runs forward and backward passes, combines information from
+both sides of a point by smoothing, and iterates the reference trajectory.
+This lets later measurements constrain the momentum at the first point.
+
+\newpage
+\subsection{Energy loss during propagation}\label{sec:transport}
+Between two measured clusters, GenFit integrates the trajectory in the
+magnetic field with Runge--Kutta steps. The detector geometry identifies
+the material along each step. A single gap between measurements can
+include several materials, each with its own density, composition and
+radiation length.
+
+\subsubsection{Mean loss changes the predicted momentum}
+For pions and protons, the Bethe--Bloch stopping power
+\(S_{\rm ion}=-\langle dE/d\ell\rangle>0\) describes the mean energy
+lost per unit path length to ionization and excitation. It depends on the
+material and the particle's speed and charge. Use \(c=1\) and let
+\(\eta=+1\) for propagation along the flight direction and \(-1\) for
+backward propagation. For a step of positive length \(h\),
+\[
+ E_{\rm in}=\sqrt{p_{\rm in}^2+m^2},\qquad
+ \Delta E=\int_0^h S_{\rm ion}\bigl(\beta(\ell),q,\mathcal M(\ell)\bigr)\,d\ell ,
+\]
+\[
+ E_{\rm out}=E_{\rm in}-\eta\,\Delta E,\qquad
+ p_{\rm out}=\sqrt{E_{\rm out}^2-m^2},\qquad
+ (q/p)_{\rm out}=q/p_{\rm out}.
+\]
+Here \(\mathcal M\) denotes the material and \(\beta=p/E\).
+GenFit uses fourth-order Runge--Kutta integration to evaluate the mean
+loss as the speed changes. The new inverse
+momentum changes the curvature predicted on the next step. Backward
+transport restores the mean loss to estimate the earlier momentum.
+
+\example{Why the mass matters}
+For a small forward loss, \(|\Delta p|\simeq\Delta E/\beta\). Consider
+a pion and a proton each at \(300\unit{MeV}/c\). Their speeds are about
+\(0.91c\) and \(0.30c\). For the same illustrative loss of
+\(0.10\unit{MeV}\), the momentum decreases by about \(0.11\unit{MeV}/c\)
+and \(0.33\unit{MeV}/c\), respectively. In the detector the stopping
+power itself also differs for the two speeds.
+
+\subsubsection{Fluctuations change the prediction uncertainty}
+Individual ionization losses fluctuate about the mean. For a small
+energy fluctuation with variance \(\sigma_E^2\), linear propagation gives
+\[
+ \operatorname{Var}(q/p)_{\rm loss}
+ \simeq \left(\frac{\partial(q/p)}{\partial E}\right)^2\sigma_E^2
+ =\frac{q^2}{\beta^2p^4}\,\sigma_E^2 .
+\]
+Multiple Coulomb scattering adds angular uncertainty, which leads to
+position uncertainty as the particle travels. GenFit includes these effects
+in the process noise \(Q_k\). Noise contributes in both directions because
+reversing the mean loss cannot recover the particular random interactions
+of one particle.
+
+\example{At the next cluster}
+The filter now compares the predicted crossing with the measured position
+using the cluster covariance \(V\). The TPC estimates \(dE/dx\) from the energy
+assigned to the measured clusters along the arc. GenFit computes the mean loss from the
+material and mass hypothesis. Adding the measured deposit again would
+count the loss twice. The standalone P20 filter can use measured
+\(dE/dx\) to select a mass before propagation. It also computes the mean
+loss from the chosen mass and material.
+
+\newpage
+\section{Tracking performance}\label{sec:performance}
+\subsection{Mixed proton and pion sample}
+The mixed sample contains \textbf{10,000 simulated events} and
+\textbf{144,612 charged primaries}. Particles start at the target
+\((0,0,-450)\unit{mm}\) in a \(+1\unit{T}\) axial field. The generator
+draws an integer multiplicity uniformly from 10 to 19, giving a sample
+mean of 14.46 primaries per event.
+
+Each particle has equal probability of being a proton or a charged
+pion. Both pion charges are equally likely. If an event contains only
+protons or only pions, the generator redraws the species at the same
+multiplicity. The momentum magnitude is uniform from 0.1 to
+\(1.0\unit{GeV}/c\), with isotropic directions.
+\begin{center}
+\includegraphics[width=.98\linewidth]{MixedGenerator.pdf}
+\end{center}
+\noindent{\small The multiplicity histogram counts events. The other
+panels count all generated primaries before reconstruction.
+Isotropic emission gives uniform distributions in \(\cos\theta\) and
+azimuth \(\phi\). The polar angle is measured from \(+z\).\par}
+
+\subsubsection{Reconstruction settings}
+The tracker groups electron-mode pad hits using a \(15\unit{mm}\)
+pairwise \(z\) cut and allows links across sector boundaries. The hybrid
+search runs first, followed by the free-center Hough search. The helix
+fit uses adaptive resolution. This reference sample predates the removal-only
+default and used neither removal nor assignment.
+
+GenFit uses the detector material geometry, nominal cluster covariance
+and a \textbf{pion mass hypothesis for every track}, including protons.
+The species labels in the table come from simulation and serve only to
+evaluate the results.
+
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Generated species & Primaries & Matched primaries & Efficiency \\ \midrule
+Proton & 72,313 & 59,159 & 81.81\%\\
+Positive pion & 36,052 & 29,504 & 81.84\%\\
+Negative pion & 36,247 & 29,682 & 81.89\%\\ \midrule
+All species & 144,612 & 118,345 & 81.84\%\\
+\bottomrule
+\end{tabular*}
+\end{data}
+
+\newpage
+\subsection{Detection efficiency}\label{sec:efficiency}
+A generated charged primary counts as detected if at least one
+successfully fitted helix has that particle as its cluster-vote owner.
+Each primary counts once, even if the tracker splits it into several
+candidates. Neither GenFit convergence nor a purity cut is required.
+\[
+ \epsilon_{\rm det}=
+ \frac{\text{charged primaries with a matched helix}}
+      {\text{all generated charged primaries}}
+ =\frac{118{,}345}{144{,}612}=\mathbf{81.84\%}.
+\]
+The denominator includes particles that cross too few active layers to
+form a track. This measure includes geometrical acceptance. The 68\%
+Wilson interval is \(81.73\%\) to \(81.94\%\).
+\begin{center}
+\includegraphics[width=.98\linewidth]{MixedEfficiency.pdf}
+\end{center}
+\noindent{\small The upper panels show efficiency versus each variable separately.
+Horizontal bars span the bins. Vertical bars show 68\% Wilson intervals,
+often smaller than the markers. Each cell below gives the percentage of
+generated primaries matched within that bin.\par}
+
+\example{Angular dependence}
+For \(|\cos\theta|<0.6\), efficiency reaches \(98.20\%\).
+The region \(\cos\theta<-0.6\) accounts for 22,829 of the 26,267 missed
+primaries (\(86.9\%\)). The target lies upstream of the chamber center,
+so particles traveling toward \(-z\) have less distance to cross pad
+layers before leaving the active volume.
+
+\example{Momentum dependence}
+The efficiency averaged over angle is \(72.91\%\) in the
+\(0.1\)--\(0.2\unit{GeV}/c\) bin. Above \(0.2\unit{GeV}/c\) it ranges
+from \(82.34\%\) to \(83.51\%\). The map shows how the low-momentum
+loss varies with direction.
+
+\newpage
+\subsection{Momentum resolution}\label{sec:momperf}
+Of the 118,345 matched primaries, 118,293 have both a helix and a
+successful GenFit estimate (\(99.96\%\)). The comparison excludes
+the other 52 from both columns. For split tracks, the candidate with
+the most votes for the primary wins. A tie favors the smaller total
+vote count. Both estimates use this same candidate.
+
+The plots show the central 68\% half-width of
+\((p_{\rm rec}-p_{\rm gen})/p_{\rm gen}\) as defined in
+Section~\ref{sec:truth}. The reference is the generated momentum at
+production. GenFit reports momentum at the first fitted measurement.
+\begin{center}
+\includegraphics[width=.99\linewidth]{MixedResolution.pdf}
+\end{center}
+\noindent{\small Each point is at the mean of a bin containing at least
+ten paired tracks. Vertical bars show the central 68\% of 300 bootstrap
+widths. Lines guide the eye. The vertical scale is logarithmic except
+in the momentum panel.\par}
+
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Sample & Pairs & Helix \(\sigma_{68}\) & GenFit \(\sigma_{68}\)\\ \midrule
+Charged pions & 59,170 & 3.93\% & 3.70\%\\
+Protons & 59,123 & 6.15\% & 6.18\%\\ \midrule
+All species & 118,293 & 4.95\% & 4.86\%\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent The combined width decreases by 0.09 percentage points.
+The pion distribution narrows while the proton width changes little.
+The proton result applies to the pion mass assumption used in this run.
+A proton mass hypothesis would require a separate refit.
+
+\example{Measured arc length}
+A short arc gives weak curvature constraints. The GenFit width is
+\(25.4\%\) for lengths of 130--260 mm and \(3.2\%\) for 390--520 mm.
+The shortest tracks can have fractional widths above \(100\%\).
+The aggregate width includes all these tracks. In the lowest
+\(\cos\theta\) bin only one primary was matched, too few to estimate
+a width.
+
+\newpage
+\subsection{Track purity}\label{sec:purity}
+Track purity measures how consistently the clusters on a reconstructed
+track point to the same simulated particle. With the cluster vote from
+Section~\ref{sec:truth}, define
+\[
+ \mathcal P=
+ \frac{\text{assigned clusters owned by the winning particle}}
+      {\text{all clusters assigned to the reconstructed track}} .
+\]
+Clusters without a unique owner remain in the denominator. A track
+without a unique winner has undefined purity. Of 124,978 reconstructed
+candidates, 124,933 have a defined purity and 45 have no unique owner.
+The sample includes secondary particles and split tracks.
+
+\begin{center}
+\includegraphics[width=.99\linewidth]{MixedPurity.pdf}
+\end{center}
+\noindent{\small Left, all candidates with defined purity in bins of two
+percentage points. The count axis is logarithmic. The final bin includes
+fully pure tracks. Right, the fraction of all generated charged primaries
+whose selected reconstruction meets each minimum purity. The primary
+match stays fixed as the threshold changes.\par}
+
+\example{Purity of the reconstructed sample}
+The mean purity is \(\mathbf{90.84\%}\) and the median is \(92.11\%\).
+Of candidates with defined purity, \(94.83\%\) have at least \(80\%\)
+purity. The electron vote and cluster vote give different owner assignments
+for 1,646 of the 124,978 candidates (\(1.32\%\)).
+
+\subsubsection{Effect of a purity requirement}
+The following comparison applies a threshold only after truth matching.
+It is an MC diagnostic. The standard efficiency uses all primary matches.
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Minimum purity & Retained primary matches & Detection efficiency\\ \midrule
+No cut & 118,345 & 81.84\%\\
+80\% & 112,894 & 78.07\%\\
+90\% & 70,825 & 48.98\%\\
+95\% & 30,919 & 21.38\%\\
+100\% & 14,995 & 10.37\%\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent Requiring 90\% purity reduces the detection efficiency from
+81.84\% to 48.98\%. High purity alone also says little about how much of
+a trajectory was recovered. Cluster efficiency measures the fraction of
+a particle's clusters in the event that belong to the reconstructed track.
+A split trajectory can produce two pure tracks, each with low cluster
+efficiency.
+
+\section*{Acknowledgements}
+\addcontentsline{toc}{section}{Acknowledgements}
+\noindent\textbf{Author's contribution.} Byungmin Kang designed the reconstruction
+workflow, specified the clustering and tracking algorithms, and defined the
+observables and diagnostic checks.
+
+\smallskip
+\noindent\textbf{Generative AI assistance.} ChatGPT generated code, developed
+the functional form of the adaptive position resolution model, and helped
+draft this guide.
+
+\newpage
+
+\appendix
+\section{Tracker usage and ROOT output}\label{sec:usage}
+\subsection{Run the tracker}
+\code{TPCTrack} reads pad hits and writes one entry in the tracked
+ROOT tree for each input event, including empty events.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+Setting in \code{tracking.param} & Default & Effect when enabled \\ \midrule
+\code{SecondarySearch} & On & Find new tracks with a free circle center
+(Section~\ref{sec:secondary}).\\
+\code{BadClusterRemoval} & On & Remove outliers above \code{MaxClusterPull} (default 4).\\
+\code{PropagationSearch} & Off & Add free clusters to fitted tracks and refit
+(Section~\ref{sec:recovery}).\\
+\code{EnergyLossCorrection} & \code{genfit} & Select \code{genfit}, \code{kalman} or \code{off}
+(Appendix~\ref{sec:genfitrun}).\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\example{Run from \code{Analyzer/}}
+Export the geometry once (page~\pageref{sec:genfitrun}) before tracking.
+\begin{flushleft}\small
+\verb|cmake -S . -B build -DCMAKE_BUILD_TYPE=Release|\\
+\verb|cmake --build build --parallel|\\
+\verb|bin/TPCTrack ../build/Out/pions.root --interactive|
+\end{flushleft}
+\noindent The default output is \code{out/TPCTrack/pions\_tracked.root}.
+If it exists, interactive mode opens a preview. For batch processing omit
+\verb|--interactive| and choose a fresh filename with \code{-o}.
+Ten workers process events by default. The main thread writes them in
+input order. GenFit uses the helix and clusters independently of truth labels.
+\src{exe/Displays.cc, TPCAnalysisManager.cc, TPCEventIO.hh}
+
+\subsubsection{Set the hit and pattern options}
+Each \code{TPCHit} stores sector, layer, signed row, position (mm), energy (eV)
+and optional electron count. The \code{auto} source prefers \code{SmearedTPC}
+and falls back to \code{TPC}. Clustering ignores raw hits and truth IDs.
+The Geant4 setting \code{TPCClusterZInterval} forms pad hits. In
+\code{Analyzer/param/tracking.param}, \code{MaxZSpan} sets the pairwise
+link cut in mm. Set \code{CrossSectors=false} to disable edge links.
+Choose \code{hybrid}, \code{following} or \code{hough} with \code{Method}.
+The independent \code{SecondarySearch} switch controls the second pass.
+\src{exe/Displays.cc, LAMPSPadGeometry.hh, TPCAnalysisManager.cc, TPCHitClustering.cc}
+\example{Inspect a possible split}
+Open the pion sample from \code{Analyzer/}.
+\begin{flushleft}\small
+\verb|bin/ClusterDisplay ../build/Out/pions.root|
+\end{flushleft}
+\noindent
+Pink regions flag multiple clusters from one track on one layer.
+Click in global \(xy\) to move the \(100\times100\unit{mm}\) window, then
+select a cluster in \textbf{Local XY}. Use \textbf{Inspect Z} to see member
+links and neighboring hits. Change the pair cut or toggle sector links to
+follow the selected hit through splits and merges. Trial settings leave
+the saved tracks unchanged.
+\src{TPCHitCluster.cc, TPCHitClustering.cc, DisplayClusters.C}
+
+\example{Evaluate the mixed sample from Section~\ref{sec:performance}}
+The reference run used \code{param/mixed.conf} and generator seed 345315.
+Set \code{BadClusterRemoval} and \code{PropagationSearch} to \code{false}
+when tracking this sample. From \code{Analyzer/}, run
+\begin{Verbatim}[fontsize=\footnotesize]
+bin/TPCPerformance out/TPCTrack/mixed_tracked.root -o mixed_check.root \
+  --set PERFORMANCE.Policy=cluster
+\end{Verbatim}
+\noindent In \code{out/TPCPerformance/mixed\_check.root}, use
+\code{primaries} for efficiency and paired resolutions and \code{tracks}
+for the full purity distribution. For the threshold scan, count
+\code{primaries} with \code{recoIndex>=0} and \code{trackPurity} at or
+above each cut. Divide by all rows in \code{primaries}.
+
+\newpage
+\subsection{Track parameters and cluster membership}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+ROOT branch & Meaning\\ \midrule
+\code{helix\_cx}, \code{helix\_cy}, \code{helix\_r} & Center coordinates and radius in mm\\
+\code{helix\_z0} & Helix height in mm at \(s=0\), referenced to the first projection\\
+\code{helix\_dz} & Pitch angle \(\lambda\) from the \(xy\) plane in radians. The slope is \(\tan\lambda\).\\
+\code{helix\_phi0} & Starting angle about the circle center, in radians from \(+x\)\\
+\code{helix\_sense} & \(+1\) for counterclockwise and \(-1\) for clockwise progression in \(xy\)\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\subsubsection{Reading the tracked ROOT file}
+The file objects \code{input} and \code{tracking} identify the input path
+and reconstruction settings. Each entry in \code{tree} has its own zero-based
+indices. To find the pad hits on track \(i\), follow these links.
+\begin{enumerate}
+\item Sum \code{trackNClusters} over tracks preceding \(i\) to find its
+offset in \code{trackClusterIndices}. Read the next \code{trackNClusters[i]}
+indices in stored order. After recovery this follows signed path length.
+\item For each cluster index, select the pads whose \code{hitCluster}
+matches it. The reverse link \code{clusterTrack} gives the owning track
+or \(-1\) if the cluster is unassigned.
+\end{enumerate}
+\noindent Cluster 164 belongs to track 4. Its six pad hits are listed on page~\pageref{sec:centroid}.
+
+\noindent The sector mask sets bit \(s-1\) for each contributing sector \(s\).
+For cluster 164 the mask is \(2^7+2^0=129\).
+\src{TPCHelixTrack.hh, TPCHelixTrack.cc, TPCEventIO.hh, TPCAnalysisManager.cc}
+\example{Identify the search}
+\code{patternflag} is 0 for following, 1 for beam-axis Hough and 2 for
+\code{secondaryHough}. The flag records which method found the track.
+Only the MC truth match supplies particle ancestry.
+\src{TPCHoughTransform.cc, TPCTrackFollowing.cc, TPCSecondarySearch.cc, TPCPatternRecognition.hh and TPCPatternRecognition.cc}
+
+\subsubsection{Recover clusters and refit}
+\example{Start from an existing tracked file}
+Run the following once on a file with recovery disabled. Use a fresh output.
+\begin{flushleft}\footnotesize
+\verb|bin/RefitTPC out/TPCTrack/base.root -o refit.root|
+\end{flushleft}
+\noindent The \code{refit} marker identifies files that have already had this pass.
+The compiled refit repeats the saved correction using the original settings.
+To compare results, pass the original and refitted files in that order.
+\begin{flushleft}\footnotesize
+\verb|bin/CompareTPCRefit out/TPCTrack/base.root out/RefitTPC/refit.root|
+\end{flushleft}
+\src{TPCTrackFit.cc, TPCEventIO.hh, TPCHitPropagator.cc, TPCClusterRefit.cc, RefitTPC.C}
+
+\newpage
+\subsection{Helix fit implementation and diagnostics}
+\code{TPCTrackFit::Run} calls \code{TPCHelixTrack::FitChi2} on each seed.
+ROOT Minuit2 (Migrad) minimizes the objective in Section~\ref{sec:fit}.
+The \code{geometryV1} calibration in \code{TPCResolution.cc} supplies
+the adaptive widths through \code{TPCHelixTrack::Resolution}. The
+\code{ReadoutZ} setting locates the readout plane in mm.
+\subsubsection{Internal parameters and fit status}
+To handle shallow arcs, Migrad varies the normal offset \(d\), tangent angle
+\(\theta\), signed curvature \(\kappa\), height \(z_0\) and slope \(m\).
+For the first measured point \(\mathbf P_{1,xy}\) and left normal
+\(\mathbf n=(-\sin\theta,\cos\theta)\), the conversion is
+\[
+ (c_x,c_y)=\mathbf P_{1,xy}+(d+1/\kappa)\mathbf n,\quad
+ R=1/|\kappa|,\quad \epsilon=\operatorname{sgn}\kappa,\quad
+ \phi_0=\theta-\epsilon\pi/2,\quad \lambda=\arctan m .
+\]
+Each pass must give a finite minimum with positive span and no increase
+in the fixed-weight objective beyond numerical tolerance. A successful fit
+sets \code{trackFitted=1} and updates the helix, length and \(dE/dx\).
+Both \code{trackSeedChi2} and \code{trackChi2} use the final weights.
+If minimization fails, the seed remains and the file records
+\code{trackFitted=0}, \code{trackNdf=0} and \code{trackChi2=NaN}.
+
+The file records the pass count in \code{trackFitIterations} and whether
+the widths stabilized in \code{trackFitConverged}. The last valid helix
+can be available even when the widths have yet to stabilize.
+\example{Constant-resolution comparison}
+Set \code{AdaptiveResolution} to \code{false} in \code{tracking.param} for a single fit
+using the closest three-dimensional point on the helix. In this mode
+\code{Resolution} is the common coordinate uncertainty in mm. In adaptive
+mode it multiplies both widths. Doubling it divides \(\chi^2\) by four.
+\src{Analyzer/ROOT.md, TPCPositionPlots.cc, TPCResolution.cc, TPCTrackFit.cc}
+
+\subsubsection{Read the fit diagnostics}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Tracked branch & Interpretation \\ \midrule
+\code{clusterPullXY}, \code{clusterPullZ} & Signed pulls, indexed by event cluster.\\
+\code{clusterChi2} & \(a_i^2+b_i^2\). Sum over \code{clusterTrack} equal to the selected track index to recover its \(\chi^2\).\\
+\code{trackChi2Ndf} & \code{trackChi2} divided by \code{trackNdf}.\\
+\code{trackPValue} & Upper-tail probability \(P(\chi^2_{\nu}\ge \chi^2_{\rm fit})\), where \(\nu=2N-5\).\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent These quantities refer to the helix fit. Read the GenFit
+statistics separately as described in Appendix~\ref{sec:genfitrun}.
+
+\newpage
+\section{Tracking code description}\label{sec:trackingcode}
+\subsection{Code structure and entry points}
+The compiled tracker separates the command-line program from the C++
+reconstruction library. Use \code{TPCTrack} to process a file with the
+settings in Appendix~\ref{sec:usage}. Link a C++ application to
+\code{AnalyzerCore} to run the same reconstruction on events in memory
+or to inspect a particular stage.
+
+\subsubsection{Where the code lives}
+Paths in this table start at the repository root.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Location & Responsibility \\ \midrule
+\code{Analyzer/CMakeLists.txt} & Builds the C++17 targets \code{AnalyzerCore} and
+\code{AnalyzerPrograms}, then links each executable.\\
+\code{Analyzer/exe/} & \code{main.cc} dispatches commands to \code{Displays.cc},
+\code{Studies.cc}, \code{Cascades.cc} and \code{PadLookup.cc}.\\
+\code{Analyzer/exe/src/} & ROOT macros for displays, diagnostic studies
+and \(\Xi\) reconstruction. The compiled commands use the same files.\\
+\code{Analyzer/param/} & \code{default.conf} lists the parameter files.
+\code{tracking.param} selects the search, fit and correction.
+\code{field.param} supplies the signed field.\\
+\code{Analyzer/include/} & Public declarations and the ROOT tree
+adapters in \code{TPCEventIO.hh} and \code{TPCTruthIO.hh}.\\
+\code{Analyzer/src/} & Reconstruction, configuration, GenFit integration
+and the analysis of tracked events.\\
+\code{genfit/LAMPSGenfit/} & \code{include/} and \code{src/} contain the
+LAMPS hit and track classes that wrap GenFit measurements and states.\\
+\code{Analyzer/tests/} & \code{AnalyzerTest.cc} exercises the Analyzer.
+\code{GenfitTest.cc} tests the optional GenFit integration.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\subsubsection{How a command reaches the tracker}
+\code{analyzer::Main} parses the arguments.
+\code{analyzer::AnalyzerParameterManager::Load(config, overrides)}
+reads the manifest and validates the run settings. In
+\code{analyzer::TPCTrack}, the program constructs a
+\code{TPCAnalysisManager} with the selected method and copies the
+settings into its public stage objects. Batch processing then calls
+\code{Run}. Interactive processing initializes GenFit before the preview
+so that the file run can reuse the same geometry.
+
+\example{Choosing a library}
+For a new executable in the Analyzer build, link the target to the core
+library. This supplies the include paths and ROOT dependencies. With
+\code{LAMPS\_WITH\_GENFIT=ON}, it also links \code{LAMPSGenfit}.
+\begin{Verbatim}[fontsize=\footnotesize]
+add_executable(MyTracker MyTracker.cc)
+target_link_libraries(MyTracker PRIVATE AnalyzerCore)
+\end{Verbatim}
+\noindent The application library provides the command-line configuration
+and display entry points. A program using only \code{AnalyzerCore}
+sets its own reconstruction options. Page~\pageref{sec:probe} shows how to
+build a standalone example against this library.
+
+\example{Finding a class}
+Most classes have a matching header and source file. Two headers group
+several related types. \code{TPCAnalysisManager.hh} declares
+\code{TPCEvent}, \code{TPCTrackFit}, \code{TPCFinalization} and
+\code{GenfitSettings} alongside the manager.
+\code{TPCPatternRecognition.hh} declares the candidate, pattern options,
+finder interface and both first-pass finders. The secondary pass has its
+own header, \code{TPCSecondarySearch.hh}.
+
+\newpage
+\subsection{TPCAnalysisManager and the event loop}\label{sec:manager}
+Include \code{TPCAnalysisManager.hh}. The constructor accepts
+\code{"hybrid"} (default), \code{"following"} or \code{"hough"}.
+The method selects the first search. The separate
+\code{secondarySearch.enabled} switch controls the search for additional
+tracks among the remaining clusters.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Manager method & When to call it\\ \midrule
+\code{Run(input, output, source)} & Read a ROOT file, process its events
+and write a tracked file. The optional fourth argument is a callback
+for polling the display.\\
+\code{Reconstruct(event)} & Rebuild clusters and tracks in a
+\code{TPCEvent}, associate their indices and apply the P20 filter if
+enabled. This is the part that runs on worker threads.\\
+\code{Process(event)} & Run \code{Reconstruct} and then the configured
+GenFit refit for one event on the calling thread. It writes no file.\\
+\code{InitializeGenfit()} & Prepare a reusable GenFit manager before
+a loop of \code{Process} calls. \code{Run} handles initialization itself.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\subsubsection{Track a whole file}
+The following function uses paths relative to the caller. Supply an
+existing input file and matching geometry, and a new output path.
+\begin{Verbatim}[fontsize=\footnotesize]
+#include "TPCAnalysisManager.hh"
+
+void TrackFile(const std::string& input, const std::string& output,
+               const std::string& geometry) {
+    TPCAnalysisManager tracker("hybrid");
+    tracker.workers = 10;
+    tracker.clustering.maxZSpan = 15.;       // mm per link
+    tracker.secondarySearch.enabled = true;
+    tracker.finalization.removal.enabled = true;
+    tracker.finalization.propagationSearch = false;
+    tracker.energyLoss.bz = 1.;              // signed field in tesla
+    tracker.genfit.geometry = geometry;
+    tracker.genfit.covariance = "cluster";
+    tracker.genfit.absPdg = 211;
+    tracker.Run(input, output, "auto");
+}
+\end{Verbatim}
+\noindent An empty output name selects \code{DefaultOutput(input)}, which
+adds \code{\_tracked} before the extension in the input directory. The
+command-line application supplies its own path under \code{out/TPCTrack/}.
+\code{Run} throws if the destination exists.
+
+\example{Selecting the correction in C++}
+The distributed configuration selects GenFit. A newly constructed
+manager has an empty geometry path and both corrections disabled.
+Set \code{genfit.geometry} to select GenFit. For the standalone filter,
+leave that path empty and set \code{energyLoss.enabled=true}. Both
+methods use \code{energyLoss.bz}. Enabling both raises an exception.
+
+\example{Standalone P20 correction}
+\code{TPCKalmanFilter::Filter(clusters, track, fit)} returns a
+\code{TPCKalmanResult} for one helix. The filter's \code{Run} method
+updates the \code{kalman} member of each track. The material lookup
+uses \code{TPCGeometryManager::MaterialAt}. See
+Appendix~\ref{sec:kalman} for status codes and mass selection.
+
+\example{Parallel execution}
+Workers reconstruct independent events. The calling thread reads input,
+runs GenFit and writes output in entry order. Keep the geometry and
+GenFit calls on the thread that initialized them.
+
+\newpage
+\subsection{Event data, clustering and pattern recognition}\label{sec:eventapi}
+\code{TPCEvent} owns the vectors \code{hits}, \code{clusters} and
+\code{tracks}. Their indices start at zero within each event.
+A track's \code{clusterIndices} refer to \code{event.clusters}.
+Each cluster's \code{hitIndices} refer to \code{event.hits}. Reordering
+either vector invalidates the corresponding links.
+
+\subsubsection{Read and reconstruct one event}
+This function accepts the input \code{tree} and a zero-based entry
+number. Keep the ROOT file open while the reader uses it. For a full
+loop, construct the reader and manager once outside the loop.
+\begin{Verbatim}[fontsize=\footnotesize]
+#include "TPCEventIO.hh"
+
+TPCEvent ReadOne(TTree& tree, Long64_t entry) {
+    auto prefix = tpc_io::PadPrefix(tree, "auto");
+    tpc_io::PadReader reader(&tree, prefix);
+    auto event = reader.Read(entry);
+    TPCAnalysisManager tracker("hybrid");
+    tracker.Process(event);
+    return event;
+}
+\end{Verbatim}
+\noindent \code{PadPrefix} validates the required input branches.
+\code{PadReader::Read} fills the event ID, pad hits and available
+electron contributions. This example keeps the helix momentum.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Class or method & Input and result\\ \midrule
+\code{TPCHit::IsValid()} & Checks the sector, layer, signed row,
+finite position, positive deposited energy and electron count.
+Positions are in mm and energies in eV. An electron count of \(-1\)
+means unavailable.\\
+\code{TPCHitClustering::Run} & Takes the hit vector and returns
+clusters. An optional pointer to a vector of \code{Link} pairs records
+the hit indices that joined separate groups.\\
+\code{TPCHitCluster} & \code{ComputeMoments(hits, padSigmaZ)} uses
+\code{hitIndices} to compute the centroid, energy, sector mask and
+nominal covariance. Clustering calls it for every group.\\
+\code{TPCPatternRecognition} & \code{Make(method)} configures the
+finders. \code{Run(clusters)} collects their proposals and calls
+\code{Select} to return helix seeds with disjoint cluster lists.\\
+\code{TPCSecondarySearch} & \code{Run(clusters, tracks, options)}
+appends seeds found among unused clusters when enabled.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\example{Inspect the individual stages}
+For diagnostics, replace \code{tracker.Process(event)} in the example
+above with these calls. This reproduces the helix path and also records
+which pairs of hits joined separate groups.
+\begin{Verbatim}[fontsize=\footnotesize]
+std::vector<TPCHitClustering::Link> links;
+auto& c = event.clusters;
+auto& t = event.tracks;
+c = tracker.clustering.Run(event.hits, &links);
+t = tracker.recognition.Run(c);
+tracker.secondarySearch.Run(c, t, tracker.recognition.options);
+tracker.fit.Run(c, t);
+tracker.finalization.Run(c, t, tracker.fit);
+event.Associate();
+\end{Verbatim}
+
+\example{Adding a pattern finder}
+Implement the two const methods \code{Name()} and \code{Propose()} of
+\code{TPCPatternFinder}. Follow \code{TPCTrackFollowing} or
+\code{TPCHoughTransform}. Append each proposal as a \code{TPCCandidate}
+with cluster indices and a method name. Register the finder through
+\code{tracker.recognition.Add} with a shared pointer. Keep temporary
+data local to each call because several workers share the finder.
+\code{TPCHelixTrack::PatternFlag} returns \(-1\) for unrecognized names.
+
+\newpage
+\subsection{Helix fitting, recovery and output}\label{sec:trackapi}
+The \code{TPCTrackFit} class inherits \code{TPCFitOptions} and fits
+seeds in place with \code{Run(clusters, tracks)}. The \code{resolution}
+setting scales the adaptive widths or specifies a constant coordinate
+uncertainty in mm. \code{readoutZ} is the readout position in mm.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\code{TPCHelixTrack} method & Meaning\\ \midrule
+\code{Initialize(clusters)} & Estimate a seed from the ordered
+\code{clusterIndices}. Reject the candidate if this returns false.\\
+\code{FitChi2(clusters, options)} & Update the helix and fit diagnostics.
+Check \code{fitted} for success and \code{fitConverged} for stabilization
+of the adaptive widths. A new fit clears previous momentum corrections.\\
+\code{Resolution(c, readoutZ)} & Return \code{TPCResolution} with
+\code{sigmaXY} and \code{sigmaZ} in mm for cluster \code{c}.\\
+\code{PositionAt(d)}, \code{DirectionAt(d)} & Evaluate the helix position
+and unit tangent at signed 3D distance \code{d} in mm from the first
+projection. The transverse arc length is \(s=d\cos\lambda\).\\
+\code{HelixMomentum(bz)} & Return the global momentum magnitude for
+unit charge in GeV/\(c\), with \code{bz} in tesla.\\
+\code{Momentum(bz)} & Prefer a finite \code{genfitP}, then a successful
+P20 result, then the helix. Check the correction status when comparing
+specific methods.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\example{Inspect a fitted track}
+With \code{event} returned by \code{ReadOne}, follow a track to its
+first cluster and pad. Include \verb|<iostream>| and use the run field.
+\begin{Verbatim}[fontsize=\footnotesize]
+for (const auto& t : event.tracks) {
+    if (!t.fitted || t.clusterIndices.empty()) continue;
+    const auto& c = event.clusters.at(t.clusterIndices.front());
+    const auto& pad = event.hits.at(c.hitIndices.front());
+    const auto p0 = t.HelixMomentum(1.0) * t.DirectionAt(0.);
+    std::cout << c.layer << ' ' << pad.row << ' ' << p0.Mag() << '\n';
+}
+\end{Verbatim}
+
+\subsubsection{Recover and associate clusters}
+\code{TPCFinalization::Run} removes outliers by default.
+Set \code{propagationSearch} to add free clusters afterward.
+For a read-only search, call \code{Find(track, i, clusters, clusterTrack)}
+on a \code{TPCHitPropagator}. Each match gives the cluster index, predicted
+crossing, residuals and score. The optional fifth argument admits assigned
+clusters for inspection. \code{TPCClusterRefit::Run(clusters, tracks)}
+resolves competing proposals for free clusters and keeps successful refits. After changing membership, call
+\code{event.Associate()} to rebuild \code{hitCluster}, \code{clusterTrack}
+and \code{trackNClusters}. A cluster assigned twice raises an error.
+
+\example{Save the result}
+With electron ownership present, \code{Associate} also calls
+\code{tpc\_performance::Vote} and \code{Quality} to fill the MC matches.
+\code{tpc\_io::TrackedEvent} binds and fills the reconstruction branches.
+\code{tpc\_io::TruthWriter} copies available generator, raw-hit and TOF
+data and saves ownership information. The manager fills the tree once
+per event after the selected correction.
+
+\example{Compare with the helix}
+From \code{Analyzer/}, use the tracked file produced on
+page~\pageref{sec:genfitrun}.
+\begin{Verbatim}[fontsize=\footnotesize]
+bin/TPCPerformance out/TPCTrack/pions_genfit.root -o pions_performance.root
+\end{Verbatim}
+\noindent The executable calls \code{tpc\_performance::Run} with the
+tracked path, voting policy, signed field in tesla and output stem.
+An empty return string indicates success. In
+\code{out/TPCPerformance/figs/}, the plot ending in
+\code{\_resolution\_genfit.png} compares matched, singly charged
+primaries with both fits available. The inclusive \code{pFit} can
+include helix fallbacks.
+
+\newpage
+\subsection{GenFit configuration and ROOT results}\label{sec:genfitrun}
+Start in the repository root with a built \code{LAMPSMC}. This example uses
+a pion sample at \code{build/Out/pions.root} generated with
+\code{param/tpc-sampling.conf}. The build requires Eigen3 and ROOT with Geom and Eve.
+
+\example{1. Build the tracker and export the detector}
+Use the same configuration as the simulation. The exporter writes the
+material geometry with distances in cm and exits before generating events. Skip the export if the matching geometry already exists.
+\begin{Verbatim}[fontsize=\footnotesize]
+cmake -S Analyzer -B Analyzer/build -DCMAKE_BUILD_TYPE=Release \
+  -DLAMPS_WITH_GENFIT=ON
+cmake --build Analyzer/build --target TPCTrack TPCPerformance --parallel
+build/LAMPSMC -c param/tpc-sampling.conf --export-geometry build/LAMPSGeometry.root
+\end{Verbatim}
+
+If you need a new sample, use an unused output name and run the following
+from the same directory. If you change the name, update the input path below.
+\begin{Verbatim}[fontsize=\footnotesize]
+(cd build && echo '/run/beamOn 100' > genfit-pions.mac && \
+  ./LAMPSMC -c param/tpc-sampling.conf -m genfit-pions.mac -f pions.root)
+\end{Verbatim}
+
+\example{2. Refit the pion sample}
+Set \code{FIELD.Bz} to the signed simulation field in tesla. The geometry
+file supplies materials and boundaries. Select a new output filename for
+each run. The tracker places it under \code{Analyzer/out/TPCTrack/}.
+\begin{Verbatim}[fontsize=\footnotesize]
+Analyzer/bin/TPCTrack build/Out/pions.root -o pions_genfit.root \
+  --set FIELD.Bz=1.0 --set TRACKING.EnergyLossCorrection=genfit \
+  --set TRACKING.GenfitGeometry=build/LAMPSGeometry.root \
+  --set TRACKING.GenfitCovariance=cluster --set TRACKING.GenfitAbsPdg=211
+\end{Verbatim}
+\noindent For repeated runs, edit \code{Analyzer/param/tracking.param}.
+A relative geometry path in the file starts at the manifest directory.
+A path supplied with \verb|--set| starts at the working directory.
+Set \code{EnergyLossCorrection} to \code{off} to skip the refit.
+
+\example{3. Check the fit before reading momentum}
+Start ROOT from the repository root with
+\verb|root -l Analyzer/out/TPCTrack/pions_genfit.root|. At the ROOT prompt,
+select converged fits and inspect entry 0. The vector index is the track
+index in the original event.
+\begin{Verbatim}[fontsize=\footnotesize]
+auto t = _file0->Get<TTree>("tree");
+t->SetAlias("pGF", "sqrt(genfitPx^2+genfitPy^2+genfitPz^2)");
+t->Scan("eventID:Iteration$:genfitPdg:pGF:genfitChi2:genfitNdf",
+        "genfitStatus==1", "", 1);
+t->Draw("pGF", "genfitStatus==1");
+\end{Verbatim}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Track-indexed branches & Meaning \\ \midrule
+\code{genfitStatus} & \(1\) converged, \(0\) missing helix fit,
+\(-1\) unsuccessful fit, \(-2\) exception. Failed state values are NaN.\\
+\code{genfitPdg} & Signed particle hypothesis used for the refit.\\
+\code{genfitX}, \code{genfitY}, \code{genfitZ} & First fitted position in mm.\\
+\code{genfitPx}, \code{genfitPy}, \code{genfitPz} & Momentum at that point in GeV/\(c\).\\
+\code{genfitChi2}, \code{genfitNdf} & GenFit \(\chi^2\) and degrees of freedom.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent For unit-charge matches, \code{TPCPerformance} uses the GenFit magnitude
+as \code{pFit} when \code{genfitStatus=1}. Otherwise it retains \code{pHelix}.
+The display and Xi reconstruction retain the helix trajectory.
+\src{LAMPSGeometryExport.cc, Analyzer/param/tracking.param, GenfitManager.cc}
+
+\newpage
+\subsection{GenFit classes and interfaces}\label{sec:genfitapi}
+Include \code{GenfitManager.hh} to use the Analyzer interface to the
+classes in \code{genfit/LAMPSGenfit/}. When using the manager directly, initialize
+it once on the fitting thread and keep it alive through the last
+extrapolation. Use a single manager for the geometry and field.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\code{GenfitManager} method & Contract\\ \midrule
+\code{Initialize} & Pass the geometry path and signed \(B_z\) in tesla.
+Optional arguments are the covariance model, fit options and absolute
+PDG code, in that order. Use 211 for pions (default) or 2212 for
+protons. The manager imports TGeo and converts tesla to kilogauss.\\
+\code{MakeHit(cluster, id, seed)} & Return a \code{LAMPSGenfitHit}
+with event cluster index \code{id}, layer, position, energy and
+\(3\times3\) covariance.\\
+\code{MakeTrack(seed, clusters)} & Return a \code{LAMPSGenfitTrack} with
+the fitted helix's position, tangent and momentum at the first projection.
+Charge follows curvature and field polarity. The assigned hits are already
+in flight order. Call \code{Fit()} before extrapolating.\\
+\code{Bind(tree)} & Attach the manager's output vectors to the tree once
+before the event loop.\\
+\code{Process(event)} & Refit the event's fitted helices, populate the
+branch vectors, set \code{genfitP} for each success and return the number
+of converged tracks. Fill the tree before processing the next event.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\noindent \code{LAMPSGenfitHit::Measurement()} creates a GenFit space
+point, converting mm to cm and \(\mathrm{mm}^2\) to \(\mathrm{cm}^2\).
+The public LAMPS coordinates remain in mm. The position and momentum
+in \code{LAMPSGenfitTrack::State} are \code{TVector3} values.
+\code{Hits()} exposes the ordered measurements. Use
+\code{ClusterIndex()} on each hit to recover its event index.
+
+\example{Checking a fit}
+\code{LAMPSGenfitTrack::Fit()} needs at least three hits and returns
+false if the fit fails its quality checks. Success requires convergence,
+no failed points, finite \(\chi^2\) and positive degrees of freedom.
+Check \code{IsFitted()} before reading \code{Chi2()} or \code{Ndf()}.
+Direct calls can throw on invalid input or propagation errors. The
+event manager records a per-track exception as status \(-2\).
+
+\subsubsection{Choosing the measurement covariance}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\code{GenfitCovariance} & Input to each space point \\ \midrule
+\code{cluster} (default) & Use the three nominal cluster variances and \(xy\)
+covariance from Section~\ref{sec:centroid}.\\
+\code{adaptive} & Evaluate the helix resolution at each cluster using
+\code{ReadoutZ}. Scale both widths by \code{Resolution}. Use \(\sigma_{xy}\)
+for each transverse axis and \(\sigma_z\) along the drift direction.\\
+\code{constant} & Set the standard deviation on all three axes to
+\code{Resolution} in mm. The default value is \(1\unit{mm}\).\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent \code{AdaptiveResolution} controls the original helix fit
+independently. The adaptive GenFit covariance is evaluated once per hit
+using the seed. It stays fixed during the GenFit iterations.
+
+\subsubsection{GenFit implementation files}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Source under \code{genfit/} & Role\\ \midrule
+\code{trackReps/src/TGeoMaterialInterface.cc} & Material along the path\\
+\code{trackReps/src/RKTrackRep.cc} & Magnetic transport\\
+\code{trackReps/src/MaterialEffects.cc} & Loss, straggling and scattering\\
+\code{fitters/src/KalmanFitterRefTrack.cc} & Reference track and filter updates\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\newpage
+\subsection{GenFit extrapolation and hit insertion}\label{sec:probe}
+The example in \code{docs/LAMPSTPCTracking/examples/GenfitExample.cc}
+uses the first suitable track in the pion sample. It removes a middle
+cluster from a copy of the seed's cluster list, fits the remaining points,
+then tests and restores the missing measurement. The original helix still
+contains information from that cluster, so this exercise tests the API
+and cannot measure unbiased resolution.
+
+\example{Build and run from the repository root}
+Use the geometry from page~\pageref{sec:genfitrun}. The example links
+\code{AnalyzerCore} and reads the Geant4 event file.
+\begin{Verbatim}[fontsize=\footnotesize]
+cmake -S docs/LAMPSTPCTracking/examples -B build/genfit-example \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build/genfit-example --target GenfitExample --parallel
+build/genfit-example/GenfitExample build/LAMPSGeometry.root build/Out/pions.root
+\end{Verbatim}
+
+\example{Initialize before the event loop}
+Keep the manager alive on the same thread as the fits. Here \code{argv[1]}
+is the geometry path. The second argument to \code{Initialize} is \(B_z\) in tesla.
+\VerbatimInput[fontsize=\footnotesize,firstline=33,lastline=34,gobble=4]{examples/GenfitExample.cc}
+
+\example{Probe one track}
+Here the tracker produces helices only. A separate
+\code{GenfitManager} refits a copy of each suitable seed.
+\VerbatimInput[fontsize=\footnotesize,firstline=6,lastline=26]{examples/GenfitExample.cc}
+
+\noindent \code{ExtrapolateToPoint} starts at the closest fitted measurement
+and finds a local point of closest approach in 3D. \code{ExtrapolateBy}
+takes a signed path length in mm from the first fitted hit by default.
+Index \(-1\) starts at the last hit. Both return position in mm and
+momentum in GeV/\(c\) without changing the fitted track.
+
+\example{Applying this to unassigned clusters}
+Consider indices with \code{event.clusterTrack[id]} equal to \(-1\).
+Compare the candidate with the extrapolated position before accepting it.
+Use \code{InsertHit} for an interior gap or \code{AddHit} to append in flight
+order. Both invalidate the fit, so call \code{Fit()} again. The caller must
+resolve competing claims and update event ownership.
+
+\example{Expected output}
+On the reference sample, event 0 gives a distance of
+\(0.601\unit{mm}\) to cluster 90. The refitted momentum at the first
+measurement is \(0.111495\unit{GeV}/c\).
+
+\newpage
+\section{Standalone P20 Kalman filter}
+\label{sec:kalman}
+A single helix describes the measured arc with one radius. A particle
+that loses energy bends more as it slows. The optional extended Kalman
+filter estimates the momentum at the \textbf{first measured plane} by
+working backward through the final cluster list. It assumes the stored
+order follows the particle's flight. Check that assumption for returning
+or fragmented tracks. Select \code{EnergyLossCorrection=kalman} for this
+filter. It needs no TGeo geometry.
+
+\subsubsection{Choose recovery and correction}
+The table assumes the default outlier removal. Set
+\code{PropagationSearch} and \code{EnergyLossCorrection} in
+\code{tracking.param} to compare the P20 filter with the helix.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+Assignment & Correction & Result \\ \midrule
+\code{false} & \code{off} & Global helix after outlier removal.\\
+\code{true}  & \code{off} & Recover free clusters and refit affected helices.\\
+\code{false} & \code{kalman} & Filter the tracks after outlier removal.\\
+\code{true}  & \code{kalman} & Recover and refit first, then filter the resulting tracks.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\example{Correct the momentum after outlier removal}
+The first command uses the hybrid search, secondary Hough and adaptive
+resolution. The next command enables cluster assignment as well.
+\begin{flushleft}\footnotesize
+\verb|bin/TPCTrack ../build/Out/mixed.root -o kf.root --set TRACKING.EnergyLossCorrection=kalman|\\[3pt]
+\verb|bin/TPCTrack ../build/Out/mixed.root -o both.root \|\\
+\verb|  --set TRACKING.EnergyLossCorrection=kalman --set TRACKING.PropagationSearch=true|
+\end{flushleft}
+\noindent Each \verb|--set| overrides one value for this run. Use \code{-c FILE} for a
+different manifest. The results go to \code{out/TPCTrack/}. Add
+\verb|--interactive| to open the live display. The selected track shows
+\textbf{KF} and the corrected momentum in GeV/\(c\). The line drawn through
+the clusters remains the global helix.
+
+\subsubsection{Set the magnetic field and mass}
+Set \code{Bz} in \code{param/field.param} to the signed field in tesla from the
+simulation. Use the same value for performance and Xi reconstruction.
+The default is \(1\unit{T}\). Set \code{MassGeV} in \code{tracking.param} for a fixed
+mass hypothesis in GeV/\(c^2\). For a proton sample, run
+\begin{flushleft}\footnotesize
+\verb|bin/TPCTrack ../build/Out/protons.root -o pkf.root \|\\
+\verb|  --set TRACKING.EnergyLossCorrection=kalman --set TRACKING.MassGeV=0.938272|
+\end{flushleft}
+\noindent A zero mass setting requests automatic identification.
+For a singly charged track, the filter compares the measured \(dE/dx\)
+with pion and proton predictions at the helix momentum. It chooses the
+smaller absolute log ratio to \(0.80\) times the predicted mean. Missing
+\(dE/dx\) selects a pion. The factor 0.80 applies only to the mass choice.
+Transport uses the full mean stopping power.
+
+\example{Isolate the secondary search}
+Keep the Kalman correction on and turn off secondary Hough. This uses the
+same initial tracking settings as the \code{kf.root} run above.
+\begin{flushleft}\footnotesize
+\verb|bin/TPCTrack ../build/Out/mixed.root -o first.root \|\\
+\verb|  --set TRACKING.EnergyLossCorrection=kalman --set TRACKING.SecondarySearch=false|
+\end{flushleft}
+\noindent Compare the same entry in both files. Tracks with
+\code{patternflag} \(=2\) in \code{kf.root} come from the second search.
+\src{exe/Displays.cc, TPCAnalysisManager.cc, TPCKalmanFilter.hh, TPCKalmanFilter.cc}
+
+\newpage
+\subsection{How the backward filter works}
+The filter unwraps the measured azimuths on the fitted circle and orders
+planes by decreasing transverse arc \(s\). Each plane is perpendicular
+to the reference tangent in \(xy\). The last cluster initializes the
+position once. The helix supplies the starting direction and momentum.
+The initial standard deviations are the cluster widths for \(u,z\),
+\(0.1\unit{rad}\) for each angle and 50\% for inverse momentum.
+
+\noindent The left panel on page~\pageref{sec:filter} illustrates this
+backward pass. The right panel gives the scalar update used below.
+
+\example{State and material}
+The five state coordinates are the transverse offset \(u\) along the
+left normal, absolute \(z\), heading relative to the helix tangent,
+dip \(\lambda\) and signed inverse momentum \(w\). Positive \(w\) means the curvature agrees with the reference helix.
+The filter requires \(w>0\) at the first plane. For \(|q|=1\), the initial momentum in GeV/\(c\) is
+\[
+ p_{\rm helix}=0.000299792458\,\frac{|B_z|R}{\cos\lambda},
+ \qquad B_z\ \text{in tesla},\quad R\ \text{in mm}.
+\]
+Each step queries \code{TPCGeometryManager::MaterialAt} at the predicted
+position. The current model returns P20 everywhere, with 80\% argon and
+20\% methane by volume. The stored Geant4 11.5 material properties include
+density \(1.4630\unit{mg/cm^3}\), excitation energy \(158.16\unit{eV}\)
+and radiation length \(141.07\unit{m}\). ROOT uses these constants directly.
+
+\example{Predict}
+The filter divides each interval into steps of nominal length up to
+\(20\unit{mm}\). For each step of length \(\ell\) in mm, it evaluates the
+mean Bethe stopping power \(S\) at the midpoint in keV/cm. In units with \(c=1\), reverse transport restores
+\[
+ \Delta E=10^{-7}\ell S\ \mathrm{GeV},\qquad
+ p_{\rm pred}^2=p^2+\Delta E(2E+\Delta E),\qquad E=\sqrt{p^2+m^2}.
+\]
+The prediction transports the covariance as \(P^-=FPF^\top+Q_{\rm ms}\).
+The Jacobian \(F\) comes from numerical differences of the same transport
+step. \(Q_{\rm ms}\) accounts for multiple scattering in the gas.
+
+\example{Update}
+At each plane, update \(u\) and \(z\) in sequence. For a measurement \(y\),
+use the squared resolution from Section~\ref{sec:resolution} as its variance \(V\).
+Let \(H\) select the measured coordinate from \(\mathbf x^-\). Then
+\[
+ K=\frac{P^-H^\top}{HP^-H^\top+V},\qquad
+ \mathbf x^+=\mathbf x^-+K(y-H\mathbf x^-).
+\]
+Update the covariance with \(P^+=(I-KH)P^-(I-KH)^\top+KVK^\top\).
+In the diagram on page~\pageref{sec:filter}, \(K_z=4/(4+1)=0.8\). The updated height is
+\(100+0.8(103-100)=102.4\unit{mm}\). Correlations in \(P^-\) also update
+the direction and inverse momentum. Repeat until the first plane.
+\src{TPCGeometryManager.hh, TPCKalmanFilter.cc, TPCResolution.cc}
+
+\newpage
+\subsection{Read the corrected track}
+Look up the track index in \code{tree}. The \code{tracking} metadata
+for P20 records \code{energyLoss=kalmanP20V1} with
+\code{kalmanBz} and \code{kalmanMassGeV}. Check the status before using
+the following track-indexed values.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Branch & Meaning \\ \midrule
+\code{trackKalmanStatus} & \(1\) success, \(0\) disabled, \(-1\) no usable fit,
+\(-2\) invalid path, \(-3\) invalid filter state.\\
+\code{trackKalmanP}, \code{trackKalmanSigmaP} & First-plane momentum
+\(1/w\) and linearized uncertainty \(\sqrt{P_{ww}}/w^2\) in GeV/\(c\).\\
+\code{trackKalmanPx}, \code{trackKalmanPy}, & Momentum components in GeV/\(c\) along the stored\\
+\code{trackKalmanPz} & flight direction at the first plane.\\
+\code{trackKalmanX}, \code{trackKalmanY}, & Filtered position in mm at that plane, in detector\\
+\code{trackKalmanZ} & coordinates.\\
+\code{trackKalmanMass}, \code{trackKalmanLoss} & Mass hypothesis in GeV/\(c^2\) and summed mean loss in GeV.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent Missing results are NaN. The integrated loss is an energy.
+The filter converts it to a momentum change using the mass hypothesis.
+Measurement updates also affect the final momentum.
+
+\example{Limits of the correction}
+The calculation limits \(\beta\gamma\) to 0.1--1000 for stopping power.
+It omits energy-loss fluctuations, solid material and field variations.
+A comparison to production momentum still includes the unmeasured path
+from the vertex to the first plane. Xi reconstruction uses the corrected
+magnitude with the helix direction at the candidate vertex.
+
+\example{Inspect a corrected track}
+From \code{Analyzer/}, open the saved example in the display. The entry and
+track indices start at zero.
+\begin{Verbatim}[fontsize=\footnotesize]
+bin/EventDisplay out/TPCTrack/kf.root --entry 5500 --track 15
+\end{Verbatim}
+\noindent To inspect the filter output numerically, run
+\verb|root -l out/TPCTrack/kf.root| and enter the following at the ROOT prompt.
+\begin{Verbatim}[fontsize=\footnotesize]
+auto t = _file0->Get<TTree>("tree");
+t->Scan("trackKalmanStatus:trackKalmanP:trackKalmanSigmaP:trackKalmanLoss",
+        "Iteration$==15", "", 1, 5500);
+\end{Verbatim}
+\noindent For an existing tracked file, \code{RefitTPC} repeats this correction
+after cluster recovery if the input enabled it.
+\src{TPCEventIO.hh, TPCKalmanReader.hh, RefitTPC.C}
+
+\newpage
+\subsection{Compare the helix and Kalman momenta}
+Run the estimator from \code{Analyzer/} on the corrected tracking output.
+The tracked file must include smeared electron-mode hits and truth votes.
+\begin{flushleft}\footnotesize
+\verb|bin/TPCPerformance out/TPCTrack/kf.root --set PERFORMANCE.Policy=cluster|
+\end{flushleft}
+\noindent Open \code{out/TPCPerformance/kf\_cluster\_performance.root}. The \code{tracks}
+tree contains every candidate. The \code{primaries} tree contains one row
+per eligible primary, including misses. For a split track, matching favors
+more winning votes, then a larger winning fraction. Use rows with
+\code{recoIndex} \(\ge0\) to compare the same primary matches.
+
+\begin{enumerate}
+\item Use \code{pHelix} for the global fit and \code{pFit} for the
+selected momentum. Successful unit-charge matches use the Kalman value.
+Older files, failed corrections and disabled runs use the helix value.
+To restrict the comparison to successful corrections, require
+\code{trackKalmanStatus} \(=1\).
+\item For each momentum \(p\), form \(r=(p-p_{\rm gen})/p_{\rm gen}\)
+using \code{pGen}. The median of \(r\) measures the bias. The resolution
+is half the central 68\% interval, \((P_{84}-P_{16})/2\).
+\item Inspect the figures in \code{out/TPCPerformance/figs/}. The \code{\_fit\_quality.png}
+plot includes all fitted candidates. The \code{\_resolution\_pvalue.png}
+plot compares matched primaries above and below a helix fit probability
+of 0.01. Missing values and exact equality enter neither group.
+\end{enumerate}
+
+\example{Mixed proton and pion sample}
+The reference sample contains 10,000 simulated events at
+\(1\unit{T}\). This run used hybrid recognition, secondary Hough, adaptive
+resolution and automatic mass selection. Cluster recovery was off. Of 124,960 fitted tracks,
+124,956 received a valid correction. Four retained the helix momentum.
+Both columns use the same 118,345 matched primaries out of 144,612
+generated charged primaries (81.84\%).
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Momentum resolution}\\
+\cmidrule(lr){3-4}
+Sample & Matches & Helix & With correction \\ \midrule
+All matched primaries & 118,345 & 4.95\% & 4.81\%\\
+Charged pions & 59,186 & 3.93\% & 3.94\%\\
+Protons & 59,159 & 6.15\% & 5.75\%\\
+Protons with \(p_{\rm gen}<0.3\unit{GeV}/c\) & 11,891 & 11.69\% & 8.73\%\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent The largest change in this sample occurs for low-momentum
+protons. Their median bias shifts from \(-5.60\%\) to \(-4.51\%\).
+The pion width changes by only 0.01 percentage point. The comparison
+includes both Kalman reweighting and mean energy loss, so it measures
+their combined effect.
+\src{exe/Studies.cc, TPCPerformance.cc, TPCPerformancePlots.cc}
+
+\end{document}

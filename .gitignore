@@ -1,0 +1,41 @@
+# Local builds and simulation output
+/build/
+/Analyzer/build/
+/Analyzer/bin/
+/Analyzer/out/
+/Analyzer/param/local/
+/figs/
+/build-*/
+/build_*/
+/cmake-build-*/
+/param/local/
+Out/
+*.root
+*.pcm
+*.dylib
+*.so
+.DS_Store
+
+# Previous source snapshots
+/CMakeLists_bck.txt
+/include/verb/
+/include/OpticalTest.hh
+/src/bck/
+/src/verb/
+
+# LaTeX intermediates
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.toc
+
+# Include the manuals and their required PDF figures.
+!/docs/LAMPSGeant4/LAMPSGeant4.pdf
+!/docs/LAMPSGeant4/figures/DetectorSections.pdf
+!/docs/LAMPSGeant4/figures/PadSection.pdf
+!/docs/LAMPSGeant4/figures/ElectronCloud.pdf
+!/docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf
+!/docs/LAMPSTPCTracking/figures/*.pdf

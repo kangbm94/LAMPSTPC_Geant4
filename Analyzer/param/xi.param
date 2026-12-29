@@ -1,0 +1,6 @@
+MaxDca         10      # mm
+LambdaWindow   0.015   # GeV/c^2
+XiWindow       0.025   # GeV/c^2
+PidAmbiguity   0.25
+PidScale       0.80
+BaryonSearch   100     # mm

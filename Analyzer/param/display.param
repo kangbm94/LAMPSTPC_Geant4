@@ -1,0 +1,8 @@
+Entry      0       # zero-based tree entry
+Track      0       # index in a tracked file, Geant4 ID for HitDisplay
+Cluster   -1       # -1 opens the global cluster monitor
+Condition  all     # EventDisplay also accepts ambiguous, disagree or a quoted ROOT expression
+# PadLookup coordinates, mm
+X          10
+Y          200
+Z         -300

@@ -1,0 +1,13 @@
+# PadConfig 0 uses thin surfaces, 1 uses the pad length in LAMPSPadGeometry.hh.
+PadConfig            1
+TPCClusterZInterval  5.0  # mm, inclusive maximum Z span
+# Upstream readout Z (mm). Approximate single-electron P20 widths
+# at 1 T and ~200 V/cm in mm/sqrt(cm). Set both to zero for no diffusion.
+TPCReadoutZ          -600.0
+TPCDiffusionT           0.120
+TPCDiffusionL           0.300
+# single: smear each step once. electrons: diffuse individual electrons,
+# store their centroid per deposit and group the electrons on pads.
+TPCSmearingMode      electrons
+TPCWValue            26.5    # approximate P20 mean energy per electron (eV)
+TPCElectronThreshold 0       # Minimum electrons per smeared pad hit in electrons mode (0 disables the cut)

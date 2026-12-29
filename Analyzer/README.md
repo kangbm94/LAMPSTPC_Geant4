@@ -1,0 +1,63 @@
+# LAMPS Analyzer
+
+Use the compiled programs in `bin/` to reconstruct TPC tracks, display events and measure performance.
+
+The [tracking manual](../docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf) describes the algorithms and performance studies in detail. Appendix A covers tracker usage and ROOT output. Appendix B covers configuration, classes and APIs. See the [ROOT reference](ROOT.md) for macros and branch definitions.
+
+## Build
+
+Run all commands below from `Analyzer/`. The default build requires CMake 3.16+, C++17, Eigen3 and ROOT 6 with Minuit2, TreePlayer, graphics, Geom and Eve.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+GenFit needs a geometry file matching the simulated events. For the [example samples](../README.md#2-how-to-execute), run this once if you have not already exported the geometry.
+
+```sh
+../build/LAMPSMC -c ../param/tpc-sampling.conf --export-geometry ../build/LAMPSGeometry.root
+```
+
+To build without GenFit, add `-DLAMPS_WITH_GENFIT=OFF` to the first CMake command and set `EnergyLossCorrection` to `kalman` or `off` in [tracking.param](param/tracking.param). These modes skip geometry export.
+
+## Track and display an event
+
+Start with an electron-mode simulation file such as `mixed.root`.
+
+```sh
+bin/TPCTrack --check-config
+bin/TPCTrack ../build/Out/mixed.root
+bin/EventDisplay out/TPCTrack/mixed_tracked.root --entry 0 --track 0
+bin/TPCPerformance out/TPCTrack/mixed_tracked.root
+```
+
+- Use `--help` on any executable. Event entries and reconstructed track indices start at zero.
+- Programs read [param/default.conf](param/default.conf). Use `-c FILE` for another configuration or `--set SECTION.Key=value` for one run. Match `FIELD.Bz` to the simulation.
+- Find results in `out/<program>/` and plots and tables in `out/<program>/figs/`. Use `-o NAME.root` for a fresh output filename or `-o NAME.png` to save a display snapshot.
+
+## Programs
+
+| Executable | Input and purpose |
+|---|---|
+| `TPCTrack` | Reconstruct a Geant4 file. Add `--interactive` for a preview. |
+| `EventDisplay` | Browse tracked events. Use `--where ambiguous` to inspect uncertain ownership. |
+| `HitDisplay` | Compare raw and smeared Geant4 hits. Use `--track` with a Geant4 ID. |
+| `ClusterDisplay` | Select a cluster and inspect its pad hits and Z separations. |
+| `PadLookup` | Explore the pad plane without an input file. |
+| `TPCPerformance` | Measure efficiency, momentum resolution and purity from tracked MC events. |
+| `TPCPositionResolution` | Estimate cluster resolution from tracks and an optional refit. |
+| `CheckTPCDiffusion` | Check electron diffusion in the Geant4 file. |
+| `PropagateTPC` | Find clusters near a fitted track selected by `--entry` and `--track`. |
+| `RefitTPC` | Apply cluster recovery to tracks produced with recovery disabled. |
+| `DisplayRefitTPC` | Inspect added or removed clusters in a refit file. |
+| `CompareTPCRefit` | Compare the original tracked file with its refit, in that order. |
+
+### Cascade reconstruction
+This is intended to test the performance of in-flight decay originated track.
+| Executable | Input and purpose |
+|---|---|
+| `ReconstructXi` | Build Λ and Ξ candidates from tracked events. |
+| `DisplayXi` | Open the reconstruction file to compare vertices and particle identities. |
+| `XiEfficiency` | Measure reconstruction efficiency from a tracked Ξ sample. |
+| `CompareXiHough` | Compare matched tracked files with secondary search off first and on second. |

@@ -1,0 +1,49 @@
+#include "AnalyzerApp.hh"
+#include "AnalyzerParameterManager.hh"
+#include "TInterpreter.h"
+#include "TROOT.h"
+#include <iostream>
+
+int main(int argc, char** argv)
+try {
+    if (argc!=2) return 1;
+    gROOT->SetBatch(true);
+    analyzer::AnalyzerParameterManager p{};
+    for (const std::string mode : {"genfit","kalman","off"}) {
+        p.Load(argv[1],{{"TRACKING.EnergyLossCorrection",mode}});
+        if (p.energyLoss!=mode || (mode=="genfit")!=(!p.genfit.geometry.empty())) return 7;
+    }
+    if (!p.removal.enabled || p.recover || p.removal.maxPull!=4.) return 8;
+    p.Load(argv[1],{{"TRACKING.Workers","3"},{"TRACKING.EnergyLossCorrection","true"},
+                    {"TRACKING.BadClusterRemoval","false"},{"TRACKING.MaxClusterPull","5.5"},
+                    {"FIELD.Bz","-0.8"},{"DISPLAY.Condition","patternflag==2"}});
+    const auto& tracking=gParamManager.Section("TRACKING");
+    if (p.workers!=3 || tracking.Get<int>("Workers")!=3 || p.removal.enabled || p.removal.maxPull!=5.5 ||
+        p.energyLoss!="kalman" || !tracking.Get<bool>("EnergyLossCorrection") ||
+        p.bz!=-0.8 || gParamManager.FIELD.Get<double>("Bz")!=p.bz ||
+        p.condition!="patternflag==2") return 2;
+
+    // Failed reloads must preserve both the run settings and shared lookup.
+    for (const auto& key:{"TRACKING.Workers","TRACKING.Unknown","TRACKING.EnergyLossCorrection","TRACKING.SecondarySearch",
+                         "TRACKING.BadClusterRemoval","TRACKING.MaxClusterPull"}) {
+        try {
+            p.Load(argv[1],{{key,"-1"}});
+            return 3;
+        } catch (const std::runtime_error&) {}
+        if (p.workers!=3 || gParamManager.Section("TRACKING").Get<int>("Workers")!=3) return 4;
+    }
+
+    // Exercise ROOT's string-to-symbol lookup on the linked native callbacks.
+    // No canvas is open, so these click handlers return without drawing.
+    analyzer::RegisterCallbacks();
+    for (const char* call:{"tpc_view::Click();","xi_view::Click();","pad_view::Click();",
+                           "lamps_display::View(-1);"}) {
+        TInterpreter::EErrorCode error=TInterpreter::kNoError;
+        gInterpreter->ProcessLine(call,&error);
+        if (error!=TInterpreter::kNoError) return 5;
+    }
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<std::endl;
+    return 6;
+}

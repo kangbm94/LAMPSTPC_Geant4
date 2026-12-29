@@ -1,0 +1,572 @@
+% Build from this directory with latexmk -pdf LAMPSGeant4.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=22mm]{geometry}
+\usepackage{lmodern,amsmath,upquote,microtype,booktabs,tabularx}
+\usepackage{graphicx,tikz}
+\usetikzlibrary{arrows.meta,calc}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={LAMPS Geant4 | Geometry, TPC hits and physics},pdfauthor={Byungmin Kang},
+ pdfsubject={Detector geometry, TPC readout, offline clustering and particle transport}}
+\setcounter{secnumdepth}{2}
+\setlength{\emergencystretch}{1em}
+\raggedbottom
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\term}[1]{\textbf{#1}}
+\newcommand{\unit}[1]{\,\mathrm{#1}}
+\newcommand{\figcap}[1]{\par\noindent{\small #1\par}}
+\newcommand{\src}[1]{\par\medskip\noindent{\footnotesize\textit{Source}\enspace #1\par}}
+\newcommand{\note}[2]{\par\smallskip\noindent\textbf{#1.} #2\par}
+\newenvironment{data}{\par\medskip\noindent\small\setlength{\tabcolsep}{5pt}\ignorespaces}{\par\medskip}
+
+% Only diagram fills and strokes use color.
+\definecolor{navy}{HTML}{143451}
+\definecolor{teal}{HTML}{00746F}
+\definecolor{ice}{HTML}{EBF4F4}
+\definecolor{pale}{HTML}{F0F4F8}
+\definecolor{muted}{HTML}{455F74}
+\definecolor{amber}{HTML}{AD5023}
+\definecolor{rulegray}{HTML}{B9CCD3}
+\tikzset{txt/.style={font=\small,text=black},tag/.style={font=\footnotesize\bfseries,text=black},
+ flow/.style={-{Stealth[length=2mm]},line width=.85pt,draw=teal}}
+\title{LAMPS Geant4\\[0.4em]
+  \large Detector geometry, TPC hit formation and particle transport}
+\author{Byungmin Kang}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{Software requirements}
+\noindent The following requirements apply to the \code{LAMPSMC} simulation.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+Software & Version & Required features \\ \midrule
+CMake & 3.16 or later & Configure the project in a separate build directory.\\[4pt]
+C++ compiler & C++17 or later & Support for the C++17 standard library.\\[4pt]
+Geant4 & 11.5 or later & User interface and visualization support, with physics
+datasets matching the installed release.\\[4pt]
+ROOT & 6 & \code{Core}, \code{RIO}, \code{Tree}, \code{Hist} and \code{Geom}.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\section*{Acknowledgements}
+\noindent\textbf{Author's contribution.} Byungmin Kang specified the detector
+geometry, primary particle generators and the rules for forming TPC and TOF hits.
+
+\smallskip
+\noindent\textbf{Generative AI assistance.} ChatGPT helped implement and debug
+the simulation, prepare the figures and draft this guide.
+
+\newpage
+\section{Geometry}
+The barrel time-of-flight counters (BTOF) surround the octagonal TPC. The forward
+counters (FTOF) sit downstream along \(+z\). The aluminium solenoid cover encloses all three.
+
+The world is a \(6\unit{m}\) air cube centered at the origin. A coaxial air cylinder of radius
+\(1\unit{m}\) defines the magnetic-field region. The spherical generator starts particles at
+the target center, \((0,0,-450)\unit{mm}\). The target is a spherical air shell with inner
+and outer radii of \(0.5\) and \(1\unit{mm}\).
+
+\begin{center}
+\includegraphics[width=.94\linewidth]{figures/DetectorSections.pdf}
+\end{center}
+\figcap{The side section cuts the upper and lower FTOF bars at \(z=758.1\unit{mm}\).
+The lower bar is \(50\unit{mm}\) shorter. All views share one scale. Thin walls, counters
+and the target are enlarged for visibility. Pads and support frames are omitted.}
+
+\newpage
+\subsection{LAMPSTPC}
+\subsubsection{TPC volume}
+\noindent\begin{minipage}[c]{0.59\linewidth}
+The time projection chamber (TPC) extends from \(z=-600\) to \(+600\unit{mm}\).
+Its drift gas is P20, a mixture of 80\% argon and 20\% methane by volume.
+The model subtracts a cylindrical bore from an octagonal prism. The distance
+from the beam axis to each outer face is \(535\unit{mm}\).
+
+The inner field cage is a G10 cylinder spanning radii \(104.7\)--\(105.0\unit{mm}\).
+The outer cage is a \(10.6\unit{mm}\) Rohacell wall along each octagonal face.
+Both cages are present in either pad configuration.
+
+Electrons drift upstream toward the readout plane at \(z=-600\unit{mm}\).
+Only \(x,y\) determine the pad address.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.385\linewidth}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\foreach \a in {0,45,...,315}{
+ \fill[ice] (0,0)--(\a-22.5:2.63)--(\a+22.5:2.63)--cycle;
+ \draw[white,thick] (0,0)--(\a+22.5:2.63);
+}
+\draw[teal,line width=1.2pt] (22.5:2.63) \foreach \a in {67.5,112.5,...,337.5}{--(\a:2.63)}--cycle;
+\filldraw[white,draw=navy] (0,0) circle(.477);
+\foreach \n in {1,...,8}{\node[tag] at ({-90-(\n-1)*45}:1.76) {S\n};}
+\draw[flow] (0,0)--(1,0) node[above,tag] {\(x\)};
+\draw[flow] (0,0)--(0,1) node[left,tag] {\(y\)};
+\fill[navy] (0,0) circle(.04);
+\end{tikzpicture}
+\figcap{Transverse view. S1 points along \(-y\). Sector numbers increase clockwise.}
+\end{minipage}
+
+\subsubsection{Pad structure}
+The sensitive gas layers sample charged tracks at 42 radii. For layer
+\(\ell=0,\ldots,41\), the central radius is \(r_\ell=(110+10.5\ell)\unit{mm}\).
+Geant4 and the Analyzer use \code{LAMPSPadGeometry.hh} for layer radii, pad counts
+and sector gaps. The maximum step inside a \code{PadLayer} is \(3\unit{mm}\).
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\term{Quantity} & \multicolumn{1}{l@{}}{\term{Implementation}}\\ \midrule
+Segmentation & 8 sectors of \(45^\circ\), each with 2,698 pads, for 21,584 pads in total\\
+Pad size and pitch & Nominal \(3.0\times10.0\unit{mm}\) face on a \(3.5\times10.5\unit{mm}\) pitch\\
+Layers 0--37 & Full annuli with 24 to 110 pad addresses per sector and layer\\
+Layers 38--41 & Eight partial arcs per layer with 80, 46, 26 and 10 pads per sector\\
+\code{PadConfig} & 0 selects \(10^{-6}\unit{mm}\) radial thickness. 1 selects \(10\unit{mm}\).\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\code{LAMPSPadGeometry.hh} assigns the readout address using clipped cell polygons.
+The sensitive gas and the readout cells have separate boundaries. A step in the gas
+can end outside every valid pad.
+
+To explore the pad plane, run \verb|root -l LAMPSPadLookup.C| from the project
+root. Click either view to highlight a pad and read its sector, layer and
+signed row. The next page shows sector 5.
+\note{Geometry check}{The field cylinder has a half-length of \(3{,}200\unit{mm}\).
+The world half-length is \(3{,}000\unit{mm}\), so the cylinder extends
+\(200\unit{mm}\) beyond each end of its mother volume. Placement overlap
+checks are disabled in \code{DetectorConstruction.cc}.}
+\src{DetectorConstruction.cc, Target.hh, LAMPSTPC.cc, LAMPSPadGeometry.hh}
+
+\newpage
+\subsubsection*{Pad layout of a single sector}
+Sector 5 points along \(+y\). Its 2,698 readout cells span \(45^\circ\).
+Layer numbers increase outward from the beam axis. In a layer with \(2N\)
+pads, rows run from \(-N\) to \(-1\) on the left and from \(+1\) to \(+N\)
+on the right. Row zero is unused.
+
+\begin{center}
+\includegraphics[width=.97\linewidth]{figures/PadSection.pdf}
+\end{center}
+\figcap{Sector 5 in the transverse plane. Each polygon outlines one readout cell.
+Alternating fills distinguish layers 0--37. The darker cells at the outer
+corners belong to layers 38--41, where the flat outer edge interrupts the
+circular rows.}
+
+\note{Lookup example}{A hit at \((x,y,z)=(10,200,-300)\unit{mm}\) falls in the
+highlighted cell of sector 5, layer 9, row \(+3\), plane bin 11,117.
+Changing \(z\) alone leaves the address unchanged.}
+
+\newpage
+\subsection{LAMPSTOF}
+The barrel (BTOF) and forward (FTOF) time-of-flight counters use plastic scintillator
+based on polyvinyltoluene. Both use a grid of 48 azimuthal slots at \(7.5^\circ\) intervals.
+For slot \(i\), the center at radius \(R\) has transverse coordinates
+\((R\sin\alpha_i,-R\cos\alpha_i)\), where \(\alpha_i=(i+4)\,7.5^\circ\).
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\begin{scope}[shift={(-4.0,0)}]
+\draw[rulegray,dashed] (0,0) circle(2.34);
+\foreach \i in {0,...,40,43,44,45}{
+ \begin{scope}[rotate={(\i+4)*7.5}]
+ \filldraw[fill=teal,draw=white,line width=.34pt] (-.149,-2.29) rectangle (.149,-2.39);
+ \end{scope}
+}
+\node[txt] at (0,.24) {\textbf{BTOF}};
+\node[txt] at (0,-.23) {44 bars};
+\draw[amber,thick] (-.94,-2.1)--(-1.34,-2.55)--(-2.35,-2.55) node[left,tag]{41, 42};
+\draw[amber,thick] (.94,-2.1)--(1.34,-2.55)--(2.35,-2.55) node[right,tag]{46, 47};
+\end{scope}
+\begin{scope}[shift={(4,0)}]
+\foreach \i in {0,...,47}{
+ \begin{scope}[rotate={(\i+4)*7.5}]
+ \ifnum\i<41
+ \filldraw[fill=teal!72,draw=white,line width=.35pt]
+ (-.041,-.626)--(.041,-.626)--(.154,-2.34)--(-.154,-2.34)--cycle;
+ \else
+ \filldraw[fill=amber!85,draw=white,line width=.35pt]
+ (-.041,-.626)--(.041,-.626)--(.143,-2.169)--(-.143,-2.169)--cycle;
+ \fi
+ \end{scope}
+}
+\node[tag] at (0,0) {FTOF};
+\node[txt] at (0,-2.65) {41 full-length bars and 7 shorter bars};
+\end{scope}
+\end{tikzpicture}
+\end{center}
+\figcap{Transverse projections. The labels mark the omitted barrel slots. The orange forward bars occupy slots 41--47. Barrel thickness is exaggerated for clarity.}
+\subsubsection{BTOF}
+The bars run parallel to \(z\) at a radius of \(707\unit{mm}\). Each has a
+\(1{,}200\times90\times10\unit{mm}\) central body and two \(150\unit{mm}\) tapered
+light guides. The width decreases to \(45\unit{mm}\) at each end. The full bar extends
+from \(z=-750\) to \(+750\unit{mm}\). Slots 41, 42, 46 and 47 are empty.
+\subsubsection{FTOF}
+The \(5\unit{mm}\) thick trapezoids start at \(R=182.45\unit{mm}\) with an inner width
+of \(24\unit{mm}\). Standard bars extend \(500\unit{mm}\) radially and widen to
+\(90\unit{mm}\). Short bars extend \(450\unit{mm}\) and widen to \(83.4\unit{mm}\).
+Even and odd slots alternate between \(z=758.1\) and \(751.1\unit{mm}\), respectively.
+\subsubsection{TOF frame}
+The passive aluminium barrel frame has eight longitudinal supports and four rings
+at \(z=-695.6,\allowbreak-250,\allowbreak+250,\allowbreak+690.6\unit{mm}\). The forward frame uses eight ladders,
+an outer ring and two inner rings. Its reference plane is at \(z=917.6\unit{mm}\),
+with the smaller inner ring \(146\unit{mm}\) upstream. The frame positions are provisional.
+
+\term{Channel identification.} The sensitive detector reads the pre-step bar.
+The physical copy number is \(i\) for BTOF and \(48+i\) for FTOF.
+In the ROOT tree, \code{TOFDetector} is 0 or 1, respectively, and
+\code{TOFSegment} holds the original slot \(i\).
+\subsection{Solenoid and magnetic field}
+The aluminium solenoid cover spans \(805\leq R\leq810\unit{mm}\) and
+\(|z|\leq1{,}500\unit{mm}\). The code also defines an iron shell at radii 800--900\,mm
+but never places it in the world. The field manager applies a uniform
+\(\mathbf B=(0,0,B_z)\) to the air cylinder and its daughters. The \code{FIELD}
+file sets \code{Bz} in tesla, with a default of \(+1.0\unit{T}\).
+\note{Planned field map}{The planned field map will replace the uniform field
+with an interpolation of \(B_x,B_y,B_z\) at each position. The current simulation reads no field map.}
+\src{LAMPSTOF.cc, BTOFFrame.hh, FTOFFrame.cc, DetectorConstruction.cc, MagneticField.cc}
+
+\newpage
+\section{TPC Hit}
+\subsection{Overview}
+Each charged step in a pad layer produces a raw hit. At the end of the event,
+Geant4 saves both the original and diffused pad-hit collections in the same ROOT entry.
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,
+ box/.style={draw=teal!65,fill=ice,rounded corners=2pt,minimum height=1.06cm,
+ text width=2.72cm,align=center,font=\small,text=black},
+ alt/.style={box,draw=muted!60,fill=pale}]
+\node[box] (step) at (0,0) {Charged step\\in a pad layer};
+\node[box] (raw) at (3.75,0) {\textbf{Raw hit}\\position and \(E_i\)};
+\node[alt] (direct) at (8,.92) {Original\\deposit};
+\node[alt] (diff) at (8,-.92) {Single draw or\\electron cloud};
+\node[box] (pad) at (12.05,.92) {\textbf{Pad hit}\\unsmeared};
+\node[box] (smear) at (12.05,-.92) {\textbf{Pad hit}\\smeared};
+\draw[flow] (step)--(raw);
+\draw[flow] (raw.east)--++(.55,0)|-(direct.west);
+\draw[flow] (raw.east)--++(.55,0)|-(diff.west);
+\draw[flow] (direct)--(pad);
+\draw[flow] (diff)--(smear);
+\end{tikzpicture}
+\end{center}
+\figcap{Both paths group contributions by pad and \(z\). Offline clustering follows in Section~\ref{sec:clusters}.}
+
+\subsection{RawHit}
+For particles with nonzero charge at the start of a step, the sensitive detector
+records the track ID and assigns the entire step's energy deposit to its endpoint.
+
+\term{Step length and sampling bias.} A single step across a layer would place
+the whole deposit at the exit boundary. To reduce this sampling bias, LAMPSMC
+limits each step inside a \code{PadLayer} to \(3\unit{mm}\) along the track.
+A \(10\unit{mm}\) crossing therefore takes at least four steps, sampling the
+layer interior. Boundaries and interactions can shorten individual steps.
+
+\begin{center}
+\includegraphics[width=.98\linewidth]{figures/StepSampling.pdf}
+\end{center}
+\figcap{Example crossing of a \(10\unit{mm}\) layer (\code{PadConfig} 1). Each dot marks a step endpoint.
+The last step ends at the boundary in both cases.}
+
+\noindent\term{Pad address.} The pre-step copy number identifies the gas layer.
+The pad lookup uses the endpoint's \(x,y\) to assign the readout sector (1--8),
+layer (0--41) and signed row. At a boundary, \code{TPCrawLayer} can differ
+from the starting layer. Raw hits include zero deposits and invalid addresses
+(sector and layer \(-1\), row 0).
+
+\subsubsection{Reading an event}
+Each entry in \code{tree} is one event. Raw hits and pad hits have separate indices.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\term{Branch family} & \multicolumn{1}{l@{}}{\term{Contents}}\\ \midrule
+\code{TPCrawX}, \code{TPCrawY}, \code{TPCrawZ} & Step end coordinates in mm\\
+\code{TPCrawEdep}, \code{TPCrawTrackID} & Deposit in eV and Geant4 track ID\\
+\code{TPCrawSector}, \code{TPCrawLayer}, \code{TPCrawRow} & Projected readout address\\
+\code{TPCx}, \code{TPCy}, \code{TPCz}, \code{TPCedep} & Pad position in mm and total energy in eV\\
+\code{TPCsector}, \code{TPClayer}, \code{TPCrow}, \code{TPCnRaw} & Pad address and number of contributing raw hits\\
+\midrule
+\code{SmearedTPCrawNElectrons} & Electrons generated per cloud\\
+\code{SmearedTPCnElectrons} & Electrons collected per pad hit\\
+\code{SmearedTPCnRaw} & Distinct centroids contributing to a pad hit\\
+\bottomrule
+\end{tabularx}
+\end{data}
+The prefix \code{Smeared} selects the diffused collection, for example
+\code{SmearedTPCrawX}. The field \code{TPCSmearingMode} identifies the model.
+\src{LAMPSTPC.cc, LAMPSTPCSD.cc, LAMPSTPCRawHit.cc, LAMPSPadGeometry.hh, AnalysisManager.cc}
+
+\newpage
+\subsection{PadHit}
+A \code{LAMPSTPCHit} represents one longitudinal sample on one pad.
+The same pad can report several hits in an event. The grouping uses
+the pad address and \(z\) coordinate, so deposits from different tracks
+can contribute to one sample.
+\subsubsection{Grouping on a single pad}
+Pad grouping requires a valid pad, finite \(z\) and a
+positive, finite deposit. It sorts contributions by pad and then by increasing
+\(z\). The lowest unused \(z\) on that pad sets \(z_{\min}\).
+The group includes every remaining contribution with
+\(z_i-z_{\min}\leq\Delta z_{\rm pad}\), where \code{TPCClusterZInterval}
+sets \(\Delta z_{\rm pad}\) in mm. The next unused contribution starts a new group.
+\[
+  E_{\rm pad}=\sum_{i\in P}E_i,\qquad
+  z_{\rm pad}=\frac{\sum_{i\in P}E_i z_i}{E_{\rm pad}},\qquad
+  (x_{\rm pad},y_{\rm pad})=\operatorname{centroid}(\text{pad polygon}).
+\]
+\note{Example}{With a \(5\unit{mm}\) interval, deposits at 0, 4 and \(8\unit{mm}\)
+give two pad hits. The first group spans 0 through \(4\unit{mm}\). If its
+deposits are 1 and \(3\unit{keV}\), its energy is \(4\unit{keV}\) and
+its weighted \(z\) is \(3\unit{mm}\). The deposit at \(8\unit{mm}\) starts the second group.}
+
+\subsubsection{Single and electron modes}
+As electrons drift upstream, diffusion spreads the charge across the pad plane
+and broadens the distribution of arrival times. LAMPSMC samples random
+displacements in \(x,y,z\) before grouping the charge.
+
+\noindent
+\term{\code{TPCSmearingMode single}.}
+One displacement moves the entire raw hit. Its energy stays at \(E_i\).
+The displaced hits enter the same pad grouping as the original steps.
+
+\noindent\term{\code{TPCSmearingMode electrons}.}
+The mean yield is \(\mu_i=E_i/W\), where \(W\) is the mean energy
+per electron--ion pair (\code{TPCWValue}, \(26.5\unit{eV}\) by default).
+The simulation takes \(\lfloor\mu_i\rfloor\) electrons
+and adds one with probability \(\mu_i-\lfloor\mu_i\rfloor\).
+Each electron receives an independent displacement.
+\begin{enumerate}
+\item \term{Smeared raw hit.} A nonempty cloud yields one centroid over all generated
+electrons, including those landing in gaps. It retains the original step energy.
+A zero-yield step has no centroid.
+\item \term{Smeared pad hit.} Individual electrons enter the pad grouping with equal
+weight \(W\). A cloud can feed several pads. For \(n\) accepted electrons,
+\(E_{\rm pad}=nW\) and \(z_{\rm pad}\) is their arithmetic mean.
+\item \raggedright\term{Threshold.} The complete group survives when
+\(n\geq N_{\min}\). Set \(N_{\min}\) with \code{TPCElectronThreshold}. Its default of zero disables this cut.
+Only the smeared electron-mode pad hits use it.
+\end{enumerate}
+\begin{center}
+\includegraphics[width=.98\linewidth]{figures/ElectronCloud.pdf}
+\end{center}
+\figcap{The track curves to the right as electrons drift downward (\(-z\)). The diamond marks
+the centroid of all 100 electrons, including five outside the pads (crosses).
+The remaining 95 form two pad hits, one \(z\) group per pad. A threshold of 40 electrons
+keeps only pad A if no other deposits contribute.}
+\src{LAMPSTPCRawHit.cc, LAMPSTPCHit.cc, LAMPSTPCSD.cc, param/geom.param}
+
+\newpage
+\subsubsection{Electron diffusion during drift}\label{sec:diffusion}
+An electron released at \(z_i\) drifts toward the upstream plane at
+\(z_{\rm ro}=-600\unit{mm}\). Random collisions in the gas spread the cloud
+as it travels. In the model, the variance grows in proportion to the drift
+distance \(d=|z_i-z_{\rm ro}|\). For each draw, LAMPSMC adds three independent,
+zero-mean Gaussian offsets to the step endpoint. Their standard deviations are
+\[
+  \sigma_x=\sigma_y=D_T\sqrt{d},\qquad \sigma_z=D_L\sqrt{d}.
+\]
+\noindent\term{Transverse diffusion.}
+The pad lookup uses \(x_i+\delta x\) and \(y_i+\delta y\). Near a pad edge,
+electrons from one step can reach different pads or fall in a gap.
+The transverse width applies to each axis separately.
+
+\term{Longitudinal diffusion.}
+Electrons from the same step can arrive at different times. LAMPSMC represents
+this spread directly as a reconstructed coordinate \(z_i+\delta z\), without
+simulating the drift time. If the electron coordinates on a pad span more
+than the default \(5\unit{mm}\) interval in \(z\), one cloud can produce several pad hits.
+
+\begin{center}
+\includegraphics[width=.95\linewidth]{figures/ElectronDiffusion.pdf}
+\end{center}
+\figcap{The curves show the configured P20 model. The points estimate the
+single-electron widths from 128,740 simulated clouds in 100 pion events.
+Each point lies at the mean drift distance in a \(10\unit{cm}\) bin.
+Both widths agree with the model to within \(2\%\) in every bin.}
+
+\subsubsection{Cloud width and centroid resolution}
+For \(N_e>0\) independent electrons from one step, the standard deviation
+of the full cloud's centroid along axis \(a\) is
+\(\sigma_{\bar a}=\sigma_a/\sqrt{N_e}\). At \(z_i=0\), the drift is
+\(60\unit{cm}\). The single-electron widths are \(0.93\unit{mm}\) per
+transverse axis and \(2.32\unit{mm}\) along \(z\). For 100 electrons the
+centroid widths fall to \(0.093\) and \(0.232\unit{mm}\), respectively.
+Pad-hit resolution also depends on pad size, charge sharing and the grouping cuts.
+
+\term{Checking the simulation.}
+\code{Analyzer/bin/CheckTPCDiffusion} reads the electron-mode Geant4 file.
+For each cloud it multiplies the centroid displacement from the raw hit by
+\(\sqrt{N_e}\) before computing the RMS in each bin. The transverse estimate
+averages the squared displacements along \(x\) and \(y\).
+
+\term{Configuration.}
+The \code{GEOM} file sets \code{TPCReadoutZ} in mm and the widths
+\code{TPCDiffusionT} and \code{TPCDiffusionL} to \(0.120\) and \(0.300\)
+\(\mathrm{mm}/\sqrt{\mathrm{cm}}\), respectively. These fixed P20 estimates
+assume \(1\unit{T}\) and about \(200\unit{V/cm}\). Changing the magnetic field
+does not recalculate them. Set both widths to zero to disable diffusion.
+\src{LAMPSTPCRawHit.cc, LAMPSParameterManager.cc, Analyzer/exe/src/CheckTPCDiffusion.C}
+\par\noindent{\footnotesize\textit{Further reading}\enspace
+M.~Kobayashi, \href{https://arxiv.org/abs/1903.03267}{arXiv:1903.03267},
+on the effective electron count in TPC coordinate measurements.\par}
+
+\newpage
+\subsection{Clustering}\label{sec:clusters}
+Geant4 stops at pad hits. The compiled tracker \code{Analyzer/bin/TPCTrack}
+reads these hits and groups them into clusters.
+By default, the tracker selects smeared pad hits when available and
+falls back to the unsmeared collection. A cluster combines adjacent pads
+on one layer and supplies one spatial measurement for pattern recognition.
+\subsubsection{Clustering algorithm}
+\begin{enumerate}
+\item Sort pad hits by increasing \(z\). On each layer, arrange signed rows
+in circular order and keep the latest hit on each pad.
+\item Compare each new hit with the latest hit on the same pad and each
+adjacent pad. Join pairs with \(|z_i-z_j|\leq\Delta z_C\).
+The default inclusive limit is \(15\unit{mm}\) per pair.
+\item Merge any groups connected by a new hit. An empty column, physical
+gap or disabled sector crossing blocks a direct link.
+\item Compute the energy-weighted position of each connected group.
+An isolated hit forms its own cluster.
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\foreach \i/\row/\z/\e in {0/+10/--/0,1/+11/10/1,2/+12/14/2,3/-12/22/1,4/-11/29/3,5/-10/--/0}{
+ \pgfmathsetmacro{\xx}{(\i-2.5)*2.15}
+ \ifnum\e>0\def\shade{teal!16}\else\def\shade{pale}\fi
+ \filldraw[draw=rulegray,fill=\shade] (\xx-1.045,0) rectangle (\xx+1.045,1.04);
+ \node[tag] at (\xx,1.39) {Row \row};
+ \ifnum\e>0
+ \node[txt] at (\xx,.52) {\z\,mm};
+ \else
+ \node[txt,text=black] at (\xx,.52) {empty};
+ \fi
+}
+\draw[muted,dashed] (0,-.07)--(0,2.15);
+\node[tag] at (-3.22,1.99) {Sector 8};
+\node[tag] at (3.22,1.99) {Sector 1};
+\draw[teal,thick] (-4.27,-.12)--(-4.27,-.28)--(4.27,-.28)--(4.27,-.12);
+\node[txt,text=black] at (0,-.6) {\textbf{One cluster}\quad span \(19\unit{mm}\)};
+\end{tikzpicture}
+\end{center}
+\figcap{Layer 0 at the sector 8--1 boundary. The entries are pad-hit \(z\) values.
+Successive neighbors differ by \(4\), \(8\) and \(7\unit{mm}\). All four hits
+join even though the endpoints differ by \(19\unit{mm}\).}
+
+With cross-sector clustering enabled, a link can pass from the last positive row
+of one sector to the first negative edge row of the next. The missing central
+columns of layers 38--41 still block links. For pad positions \(\mathbf r_j\)
+and energies \(E_j\), the cluster records
+\[
+ E_C=\sum_{j\in C}E_j,\qquad
+ \mathbf r_C=\frac{1}{E_C}\sum_{j\in C}E_j\,\mathbf r_j .
+\]
+\subsubsection{Which interval applies?}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}Xll@{}}
+\toprule
+\multicolumn{1}{@{}l}{\term{Configuration or stage}} & \term{Sampling} & \term{\(z\) limit}\\ \midrule
+Source \code{param/geom.param} & Thin surfaces & \(5\unit{mm}\) per pad\\
+Source \code{param/tpc-sampling.param} & \(10\unit{mm}\) layers & \(5\unit{mm}\) per pad\\
+Tracking default \code{MaxZSpan} & Same or adjacent pads & \(15\unit{mm}\) per pair\\
+\bottomrule
+\end{tabularx}
+\end{data}
+CMake links \code{build/param} to \code{param}. The manifest \code{param/config.conf} selects the
+\code{GEOM} file relative to the configuration directory. From \code{build}, run
+\verb|./LAMPSMC --check-config| to verify the active settings. The clustering
+cut applies to pairs of pad-hit centroids. It cannot split an existing pad hit.
+
+\term{Reconstruction example.} From \code{build}, run
+\verb|Analyzer/bin/TPCTrack Out/pions.root|.
+The default settings use smeared hits when available and allow cross-sector
+clustering with a \(15\unit{mm}\) pair cut. The output file
+\code{Analyzer/out/TPCTrack/pions\_tracked.root} must not already exist.
+\src{Analyzer/exe/Displays.cc, Analyzer/src/TPCHitClustering.cc, Analyzer/src/TPCHitCluster.cc}
+
+\newpage
+\section{Physics}
+\subsection{Primary particles and decays}
+\code{LAMPSPrimaryGenerator} supplies the primary particles. The \code{pion},
+\code{proton} and \code{mixed} modes generate 10--19 isotropic primaries per event
+with momenta from \(0.1\) to \(1\unit{GeV}/c\). The \code{single} mode emits one
+\(\pi^+\). A quantum molecular dynamics (QMD) file supplied with \code{-b}
+overrides the selected mode. The generator reads the charged fragments,
+skips entries with \(Z=0\) and adds a random number of positive pions.
+
+In \code{xi} mode the generator creates an unpolarized
+\(\Xi^-\overline{\Xi}^{+}\) pair at rest in the laboratory. Each hyperon has
+momentum \(1\unit{GeV}/c\). The two momenta point in opposite directions
+along an isotropically sampled axis. Geant4 samples the decay positions and
+channels. The charged cascade used for tracking studies is
+\[
+  \Xi^- \longrightarrow \Lambda + \pi^-,
+  \qquad \Lambda \longrightarrow p + \pi^- ,
+\]
+with the charge-conjugate chain for \(\overline{\Xi}^{+}\).
+The simulation also keeps neutral decay channels such as
+\(\Lambda\longrightarrow n+\pi^0\).
+
+\subsection{Transport physics}
+Geant4 transports primaries and secondaries through the detector materials.
+\code{LAMPSPhysicsManager} registers six constructors in the modular
+\code{PhysicsList} for all generator modes.
+
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\term{Geant4 constructor} & \term{Processes in LAMPSMC}\\ \midrule
+\code{G4EmStandardPhysics\_option4} &
+Ionization and multiple scattering of charged particles, electron and
+positron bremsstrahlung, positron annihilation and photon interactions.\\[3pt]
+\code{G4DecayPhysics} &
+Decay of unstable particles in flight or at rest, including the hyperon
+decays above.\\[3pt]
+\code{G4HadronElasticPhysics} &
+Elastic scattering of hadrons from nuclei in detector materials.\\[3pt]
+\code{G4HadronPhysicsFTFP\_BERT} &
+Inelastic hadron--nucleus reactions and neutron capture. For nucleons and
+pions below \(1\unit{GeV}\) kinetic energy, the Bertini cascade describes
+inelastic reactions.\\[3pt]
+\code{G4StoppingPhysics} &
+Capture of stopped negative muons and absorption of stopped hadrons
+such as \(\pi^-\) and \(K^-\).\\[3pt]
+\code{G4IonPhysics} &
+Inelastic reactions of deuterons, tritons, \({}^{3}\mathrm{He}\),
+alpha particles and heavier ions. At energies below \(1\unit{GeV}\) per
+nucleon, Geant4 uses the binary light-ion cascade.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\subsection{Production cuts, steps and detector signals}
+\term{Production cut.} The default range cut is \(1\unit{mm}\) for photons,
+electrons, positrons and protons. Geant4 converts range cuts to energy
+thresholds for each material. Processes such as ionization use these thresholds
+to decide when to create a separate secondary track. An existing track can
+continue below the production threshold.
+
+\term{TPC sampling.} \code{G4StepLimiterPhysics} enforces a maximum step
+of \(3\unit{mm}\) inside each \code{PadLayer}. Boundaries and interactions
+can shorten a step. In electron mode the TPC response converts the deposited
+energy to drift electrons using \(W=26.5\unit{eV}\) by default. The electron
+threshold applies only after grouping the diffused charge on a pad.
+
+\term{TOF timing.} Optical photon transport is disabled. Each bar records
+positive energy deposits from charged steps. The hit time is the
+energy-weighted mean of the step midpoint times. It excludes scintillation
+light propagation and photosensor response.
+
+\src{LAMPSPrimaryGenerator.cc, LAMPSPhysicsManager.cc, PhysicsList.cc,
+LAMPSTPC.cc, LAMPSTOFHit.cc}
+\src{Geant4 11.5 documentation,
+\href{https://geant4.web.cern.ch/documentation/dev/plg_html/PhysicsListGuide/electromagnetic/Opt4.html}{EM Option 4},
+\href{https://geant4.web.cern.ch/documentation/dev/plg_html/PhysicsListGuide/reference_PL/FTFP_BERT.html}{FTFP\_BERT} and
+\href{https://geant4.web.cern.ch/documentation/dev/bfad_html/ForApplicationDevelopers/TrackingAndPhysics/thresholdVScut.html}{Production Threshold versus Tracking Cut}.}
+\end{document}
+

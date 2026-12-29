@@ -1,0 +1,30 @@
+# TPC hit selection and clustering
+Source                auto      # auto, smeared, unsmeared
+MaxZSpan              15        # mm per link
+CrossSectors          true
+
+# Recognition and fitting
+Method                hybrid    # hybrid, following, hough
+Workers               10
+SecondarySearch       true
+AdaptiveResolution    true
+Resolution            1         # scale, or mm when adaptive resolution is off
+ReadoutZ             -600       # mm
+
+# Optional recovery and standalone propagation/refit limits, in mm
+BadClusterRemoval     true      # prune before assigning free clusters
+MaxClusterPull        4         # dimensionless sqrt(pullXY^2 + pullZ^2)
+PropagationSearch     false
+Extension             400
+XYTolerance           7
+ZTolerance            12
+IncludeAssigned       false     # PropagateTPC only
+
+# Choose exactly one momentum correction. Failed fits retain the helix momentum.
+EnergyLossCorrection  genfit    # genfit (TGeo), kalman (P20) or off
+MassGeV               0         # kalman only, 0 chooses pion/proton from dE/dx
+
+# GenFit only. Export the matching geometry with LAMPSMC --export-geometry.
+GenfitGeometry       ../../build/LAMPSGeometry.root    # relative to the manifest, or cwd for --set
+GenfitCovariance     cluster  # cluster, adaptive or constant
+GenfitAbsPdg         211      # 211 pion, 2212 proton. Charge follows curvature.

@@ -1,0 +1,7 @@
+# pion = random pi+ and pi-, proton = protons only, mixed = protons and charged pions.
+# These modes generate 10 to 19 isotropic primaries at 0.1 to 1 GeV/c.
+# xi = one isotropic back-to-back Xi- and anti-Xi+ pair at 1 GeV/c each.
+# single = previous single pi+ generator. A QMD file supplied with -b takes precedence.
+Mode        pion
+# Random seed. The command-line -r option overrides this value.
+Seed        345313

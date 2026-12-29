@@ -1,0 +1,6 @@
+Policy       cluster   # cluster or electron
+# TPCPositionResolution
+Stride       25
+MaxEvents    0         # 0 processes all entries
+DiffusionT   0.120     # mm/sqrt(cm)
+DiffusionL   0.300

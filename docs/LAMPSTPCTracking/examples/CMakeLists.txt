@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(LAMPSGenfitExample LANGUAGES CXX)
+set(LAMPS_WITH_GENFIT ON CACHE BOOL "Compile GenFit support")
+add_subdirectory(../../../Analyzer analyzer EXCLUDE_FROM_ALL)
+add_executable(GenfitExample GenfitExample.cc)
+target_link_libraries(GenfitExample PRIVATE AnalyzerCore)
