@@ -1,5 +1,5 @@
 # Local builds and simulation output
-/build/
+/build/*
 /Analyzer/build/
 /Analyzer/bin/
 /Analyzer/out/
@@ -11,6 +11,8 @@
 /param/local/
 Out/
 *.root
+# Keep the exported detector geometry available to GenFit.
+!/build/LAMPSGeometry.root
 *.pcm
 *.dylib
 *.so

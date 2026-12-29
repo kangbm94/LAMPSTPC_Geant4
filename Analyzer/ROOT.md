@@ -320,12 +320,15 @@ Tracks parallel to z have no azimuth.
 From `build/`, run `Analyzer/bin/TPCPerformance Analyzer/out/TPCTrack/mixed_tracked.root -o mixed_comparison.root`
 with a fresh output name. Find the figures in `Analyzer/out/TPCPerformance/figs/`.
 
-- `*_resolution_genfit.png` compares the same unit-charge primary matches
-  with successful helix and GenFit fits. The four panels show the central
-  68% half-width of `(pFit - pGen) / pGen` for each method versus measured
-  length, cluster count, generated momentum and generated cos θ. Each point
-  requires at least ten pairs. The lower panels show track purity and both
-  p-values. The p-value overlay requires both probabilities to be available.
+- `*_resolution.png` overlays helix (blue circles) and GenFit (orange triangles)
+  for the same matched unit-charge primaries with both fits available. Each
+  panel shows the central 68% half-width of `(p - pGen) / pGen` versus measured
+  length, cluster count, generated momentum or generated cos θ. Each point
+  requires at least ten pairs. If no bin qualifies or the file lacks GenFit
+  results, the plot shows the inclusive `pFit` resolution.
+- `*_resolution_genfit.png` repeats the paired comparison and adds track
+  purity and the two fit probabilities. The probability overlay requires
+  both p-values to be available.
 - `*_fit_quality.png` includes all reconstructed candidates, including
   secondary and split tracks. Each histogram uses its available values.
   Purity is the fraction of assigned clusters owned by the cluster-vote
@@ -334,9 +337,10 @@ with a fresh output name. Find the figures in `Analyzer/out/TPCPerformance/figs/
 The performance trees retain `pHelix`, `pGenfit`, `trackPurity`,
 `trackPValue` (helix) and `genfitPValue` (computed from GenFit χ² and ndf).
 Failed GenFit fits leave `pGenfit` and `genfitPValue` undefined. The standard
-`pFit` still uses the configured correction with helix fallback. Files without
-GenFit results skip the paired comparison. The ROOT file stores the paired
-canvas as `genfitResolutionCanvas` and fractional widths as
+`pFit` still uses the configured correction with helix fallback. The ROOT
+file keeps the inclusive `resolutionVs*` graphs without a suffix, even when
+`resolutionCanvas` displays the paired curves. The extended comparison is
+stored as `genfitResolutionCanvas` and the paired fractional widths as
 `resolution68PairedHelix` and `resolution68PairedGenfit`.
 
 ### Performance ROOT objects

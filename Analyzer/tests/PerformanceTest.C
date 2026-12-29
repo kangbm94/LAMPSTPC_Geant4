@@ -211,14 +211,14 @@ bool LossCurves(TFile& file)
     return true;
 }
 
-bool Plots()
+bool Plots(bool withGenfit=true)
 {
     TDirectory::TContext context;
     namespace fs = std::filesystem;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto dir = fs::temp_directory_path()/("tpc-performance-"+std::to_string(stamp));
     if (!fs::create_directory(dir)) return false;
-    if (!TrackedOnly(dir) || !TrackedOnly(dir,1) || !TrackedOnly(dir,-1)) return false;
+    if (withGenfit && (!TrackedOnly(dir) || !TrackedOnly(dir,1) || !TrackedOnly(dir,-1))) return false;
     const std::string stem = (dir/"test").string();
     bool ok = false;
     {
@@ -230,9 +230,10 @@ bool Plots()
             rows[i].nClusters = lamps_pad::nLayers;
             rows[i].deltaPOverP = .01*i;
             rows[i].pFit = 1.+rows[i].deltaPOverP;
-            rows[i].fitted=rows[i].genfitStatus=1;
-            rows[i].pGenfit=rows[i].pFit;
-            rows[i].pHelix=1.+.02*i;
+            rows[i].fitted=1;
+            rows[i].genfitStatus=withGenfit ? 1 : 0;
+            rows[i].pGenfit=withGenfit ? rows[i].pFit : missing;
+            rows[i].pHelix=withGenfit ? 1.+.02*i : rows[i].pFit;
             rows[i].trackPurity=rows[i].genfitPValue=1.;
             rows[i].pdg = i<6 ? 211 : 2212;
             rows[i].dEdx = i<6 ? 180. : 400.;
@@ -243,7 +244,7 @@ bool Plots()
         TCanvas other("other","other");
         auto* previous = gROOT->GetSelectedPad();
         gROOT->SetSelectedPad(&other);
-        Plot(rows,stem,"cluster",1.,0,10,true);
+        Plot(rows,stem,"cluster",1.,0,10,withGenfit);
         gROOT->SetSelectedPad(previous);
     }
     {
@@ -254,29 +255,37 @@ bool Plots()
         auto* pions = file.Get<TH2D>("dEdxVsPFitPion");
         auto* protons = file.Get<TH2D>("dEdxVsPFitProton");
         auto* generated = file.Get<TH2D>("dEdxVsPGen");
-        auto hasGraph = [&](const char* name, int index, const char* key) {
+        auto hasGraph = [&](const char* name, int index, const char* key, double expected=missing) {
             auto* canvas = file.Get<TCanvas>(name);
             auto* body = canvas ? dynamic_cast<TPad*>(canvas->GetPrimitive("plots")) : nullptr;
             auto* pad = body ? body->GetPad(index) : nullptr;
             auto* points = pad ? dynamic_cast<TGraphAsymmErrors*>(pad->GetPrimitive(key)) : nullptr;
-            return points && points->GetN()==1;
+            return points && points->GetN()==1 &&
+                   (!std::isfinite(expected) || std::abs(points->GetPointY(0)-expected)<1.e-12);
         };
+        bool resolutionOK = bool(file.Get("genfitResolutionCanvas"))==withGenfit;
+        int panel=0;
+        for (const char* axis : {"Length","Clusters","P","CosTheta"}) {
+            ++panel;
+            const std::string key=std::string("resolutionVs")+axis;
+            if (withGenfit) {
+                for (const char* canvas : {"resolutionCanvas","genfitResolutionCanvas"})
+                    resolutionOK &= hasGraph(canvas,panel,(key+"PairedHelix").c_str(),6.12) &&
+                                    hasGraph(canvas,panel,(key+"PairedGenfit").c_str(),3.06);
+            } else resolutionOK &= hasGraph("resolutionCanvas",panel,key.c_str(),3.06);
+        }
+        if (withGenfit)
+            resolutionOK &= std::abs(file.Get<TParameter<double>>("resolution68PairedGenfit")->GetVal()-.0306)<1.e-12 &&
+                            std::abs(file.Get<TParameter<double>>("resolution68PairedHelix")->GetVal()-.0612)<1.e-12 &&
+                            file.Get<TH1D>("pairedTrackPurity")->Integral()==10 &&
+                            file.Get<TH1D>("pairedGenfitPValue")->Integral()==9 &&
+                            file.Get<TH1D>("pairedHelixPValue")->Integral()==9;
         auto* above = file.Get<TParameter<double>>("resolution68PValueAbove");
         auto* below = file.Get<TParameter<double>>("resolution68PValueBelow");
-        ok = file.Get("pValueResolutionCanvas") && above && below &&
-             hasGraph("genfitResolutionCanvas",3,"resolutionVsPPairedHelix") &&
-             hasGraph("genfitResolutionCanvas",3,"resolutionVsPPairedGenfit") &&
-             std::abs(file.Get<TParameter<double>>("resolution68PairedGenfit")->GetVal()-.0306)<1.e-12 &&
-             std::abs(file.Get<TParameter<double>>("resolution68PairedHelix")->GetVal()-.0612)<1.e-12 &&
-             file.Get<TH1D>("pairedTrackPurity")->Integral()==10 &&
-             file.Get<TH1D>("pairedGenfitPValue")->Integral()==9 &&
-             file.Get<TH1D>("pairedHelixPValue")->Integral()==9 &&
+        ok = resolutionOK && file.Get("pValueResolutionCanvas") && above && below &&
              std::abs(above->GetVal()-.0068)<1.e-12 && std::abs(below->GetVal()-.0136)<1.e-12 &&
              file.Get<TParameter<Long64_t>>("matchesPValueExcluded")->GetVal()==2 &&
-             LossCurves(file) && hasGraph("resolutionCanvas",1,"resolutionVsLength") &&
-             hasGraph("resolutionCanvas",2,"resolutionVsClusters") &&
-             hasGraph("resolutionCanvas",3,"resolutionVsP") &&
-             hasGraph("resolutionCanvas",4,"resolutionVsCosTheta") &&
+             LossCurves(file) &&
              hasGraph("efficiencyCanvas",1,"efficiencyPointsVsP") &&
              hasGraph("efficiencyCanvas",2,"efficiencyPointsVsCosTheta") &&
              pions && protons && generated && pions->GetEntries()==6 && protons->GetEntries()==4 &&
@@ -296,6 +305,6 @@ int PerformanceTest()
 {
     if (!PerformanceChecks::Voting()) return 1;
     if (!PerformanceChecks::Matching()) return 2;
-    if (!PerformanceChecks::Plots()) return 3;
+    if (!PerformanceChecks::Plots() || !PerformanceChecks::Plots(false)) return 3;
     return 0;
 }

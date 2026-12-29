@@ -110,13 +110,14 @@ TVirtualPad* Panel(TCanvas* canvas, int number, TH1& hist, bool heat=false, bool
     return pad;
 }
 
-void DrawPoints(TVirtualPad* pad, const TGraphAsymmErrors& graph)
+TGraphAsymmErrors* DrawPoints(TVirtualPad* pad, const TGraphAsymmErrors& graph)
 {
     // DrawClone uses ROOT's selected pad, which can be the outer canvas in a GUI session.
     auto* points = new TGraphAsymmErrors(graph);
     points->SetBit(TObject::kCanDelete);
     pad->GetListOfPrimitives()->Add(points,"P SAME");
     pad->Modified();
+    return points;
 }
 
 void Efficiency(TCanvas* c, int panel, TEfficiency& eff, const Axis& a)
@@ -175,30 +176,46 @@ TGraphAsymmErrors ResolutionGraph(Slice& slice, std::mt19937& rng, double& ymin,
     return graph;
 }
 
-void Resolution(TCanvas* c, int panel, Slice& slice, std::mt19937& rng, Slice* comparison=nullptr,
-                const char* firstKey="PValueAbove", const char* secondKey="PValueBelow",
-                const char* firstLabel="p-value > 0.01", const char* secondLabel="p-value < 0.01")
-{
-    const auto& a = slice.axis;
-    double ymin = 1.e30, ymax = 1.;
-    auto graph = ResolutionGraph(slice,rng,ymin,ymax,comparison ? firstKey : "",
-                                 comparison ? kBlue+2 : kTeal+3,20);
-    TGraphAsymmErrors other;
-    if (comparison) other = ResolutionGraph(*comparison,rng,ymin,ymax,secondKey,kOrange+7,22);
-    TH1D frame(Form("resFrame%s",a.key),Form("%s;%s;#sigma_{68}(#Deltap/p) (%%)",a.title,a.label),
-               a.bins,a.low,a.high);
-    const bool logY = ymin>0. && ymax>15.*ymin;
-    frame.SetMinimum(logY ? ymin*.65 : 0.);
-    frame.SetMaximum(ymax*(logY ? 1.6 : 1.15));
-    auto* pad = Panel(c,panel,frame,false,logY);
-    if (graph.GetN()) DrawPoints(pad,graph);
-    if (other.GetN()) DrawPoints(pad,other);
-    if (!graph.GetN() && !other.GetN()) Text(.22,.52,"No bins with at least 10 matches",.045);
-    if (comparison) {
-        Text(.59,.915,firstLabel,.041,kBlue+2);
-        Text(.79,.915,secondLabel,.041,kOrange+7);
+// Build each graph once so both canvases use identical matches and bootstrap errors.
+struct ResolutionPanel {
+    Axis axis;
+    double ymin=1.e30, ymax=1.;
+    TGraphAsymmErrors first, second;
+
+    ResolutionPanel(Slice& slice, std::mt19937& rng, Slice* comparison=nullptr,
+                    const char* firstKey="", const char* secondKey="")
+        : axis(slice.axis),
+          first(ResolutionGraph(slice,rng,ymin,ymax,firstKey,comparison ? kBlue+2 : kTeal+3,20))
+    {
+        if (comparison)
+            second=ResolutionGraph(*comparison,rng,ymin,ymax,secondKey,kOrange+7,22);
     }
-}
+
+    void Draw(TCanvas* c, int panel, const char* firstLabel=nullptr, const char* secondLabel=nullptr) const
+    {
+        TH1D frame(Form("resFrame%s",axis.key),Form("%s;%s;#sigma_{68}(#Deltap/p) (%%)",axis.title,axis.label),
+                   axis.bins,axis.low,axis.high);
+        const bool logY = ymin>0. && ymax>15.*ymin;
+        frame.SetMinimum(logY ? ymin*.65 : 0.);
+        frame.SetMaximum(ymax*(logY ? 1.6 : 1.15));
+        auto* pad = Panel(c,panel,frame,false,logY);
+        auto* a = first.GetN() ? DrawPoints(pad,first) : nullptr;
+        auto* b = second.GetN() ? DrawPoints(pad,second) : nullptr;
+        if (!a && !b) Text(.22,.52,"No bins with at least 10 matches",.045);
+        if (firstLabel && secondLabel) {
+            auto* legend = new TLegend(.54,.887,.955,.98);
+            legend->SetBit(TObject::kCanDelete);
+            legend->SetBorderSize(0);
+            legend->SetFillStyle(0);
+            legend->SetTextSize(.041);
+            legend->SetNColumns(2);
+            legend->SetMargin(.25);
+            legend->AddEntry(a,firstLabel,"p");
+            legend->AddEntry(b,secondLabel,"p");
+            legend->Draw();
+        }
+    }
+};
 
 void Save(TCanvas* c, const std::string& name, const std::string& path)
 {
@@ -241,8 +258,8 @@ void QualityPanel(TCanvas* c, int panel, TH1D& hist, const char* empty,
 
 // Both estimates use the same winning candidate for each generated primary.
 // The normal pFit includes helix fallbacks and cannot stand in for GenFit here.
-void CompareGenfit(const std::vector<Primary>& rows, const std::string& stem,
-                   const std::string& subtitle, const std::vector<Axis>& axes)
+TCanvas* CompareGenfit(const std::vector<Primary>& rows, const std::string& stem,
+                        const std::string& subtitle, const std::vector<Axis>& axes)
 {
     Reals helix, genfit;
     TH1D purity("pairedTrackPurity","Track purity;Fraction of clusters from the winning track;Matches",50,0.,1.);
@@ -278,6 +295,8 @@ void CompareGenfit(const std::vector<Primary>& rows, const std::string& stem,
     std::cout<<summary<<std::endl;
     auto* c=Canvas("genfitResolutionCanvas","Helix vs GenFit momentum resolution"+subtitle,summary,3);
     std::mt19937 rng(8723);
+    std::vector<ResolutionPanel> panels;
+    panels.reserve(axes.size());
     for (size_t j=0; j<axes.size(); ++j) {
         Slice before(axes[j],"PairedHelix"), after(axes[j],"PairedGenfit");
         for (const auto& row : rows) {
@@ -286,7 +305,11 @@ void CompareGenfit(const std::vector<Primary>& rows, const std::string& stem,
             before.Fill(x[j],row.pHelix/row.pGen-1.);
             after.Fill(x[j],row.pGenfit/row.pGen-1.);
         }
-        Resolution(c,j+1,before,rng,&after,"PairedHelix","PairedGenfit","Helix","GenFit");
+        panels.emplace_back(before,rng,&after,"PairedHelix","PairedGenfit");
+        // Keep both markers visible even where the two widths nearly coincide.
+        panels.back().first.SetMarkerStyle(24);
+        panels.back().first.SetMarkerSize(1.55);
+        panels.back().Draw(c,j+1,"Helix","GenFit");
     }
     QualityPanel(c,5,purity,"No assigned track purity",kTeal+3);
     QualityPanel(c,6,hp,"No paired fit probabilities",kBlue+2,&gp);
@@ -295,6 +318,14 @@ void CompareGenfit(const std::vector<Primary>& rows, const std::string& stem,
         Text(.79,.915,"GenFit",.041,kOrange+7);
     }
     Save(c,"genfitResolutionCanvas",stem+"_resolution_genfit.png");
+
+    // Fall back to the inclusive plot if no bin has enough successful pairs.
+    if (std::none_of(panels.begin(),panels.end(),[](const auto& p){ return p.first.GetN()>0; }))
+        return nullptr;
+    auto* overlay=Canvas("resolutionCanvas","TPC momentum resolution"+subtitle,
+                         summary+"     |     68% bootstrap intervals");
+    for (size_t i=0;i<panels.size();++i) panels[i].Draw(overlay,i+1,"Helix","GenFit");
+    return overlay;
 }
 
 // Split only after selecting one candidate per primary. Never promote a
@@ -340,7 +371,8 @@ void ComparePValue(const std::vector<Primary>& rows, const std::string& stem,
             const double x[] = {row.length,double(row.nClusters),row.pGen,row.cosTheta};
             (i==0 ? above : below).Fill(x[j],row.deltaPOverP);
         }
-        Resolution(c,j+1,above,rng,&below);
+        ResolutionPanel(above,rng,&below,"PValueAbove","PValueBelow")
+            .Draw(c,j+1,"p-value > 0.01","p-value < 0.01");
     }
     Save(c,"pValueResolutionCanvas",stem+"_resolution_pvalue.png");
 }
@@ -637,16 +669,18 @@ void Plot(const std::vector<Primary>& rows, const std::string& stem, const std::
     diagonal.DrawLine(0.,0.,pMax,pMax);
     Save(c,"efficiencyCanvas",stem+"_efficiency.png");
 
-    c = Canvas("resolutionCanvas","TPC momentum resolution"+subtitle,
-               resolution+"     |     68% bootstrap intervals, at least 10 matches per bin");
-    std::mt19937 rng(4721);
-    Resolution(c,1,vsLength,rng);
-    Resolution(c,2,vsN,rng);
-    Resolution(c,3,vsP,rng);
-    Resolution(c,4,vsCos,rng);
-    Save(c,"resolutionCanvas",stem+"_resolution.png");
     const std::vector<Axis> axes{vsLength.axis,vsN.axis,p,angle};
-    if (hasGenfit) CompareGenfit(rows,stem,subtitle,axes);
+    auto* overlay = hasGenfit ? CompareGenfit(rows,stem,subtitle,axes) : nullptr;
+    c = overlay ? overlay : Canvas("resolutionCanvas","TPC momentum resolution"+subtitle,
+                                  resolution+"     |     68% bootstrap intervals, at least 10 matches per bin");
+    // Preserve the inclusive resolutionVs* graphs and counts for ROOT analyses.
+    std::mt19937 rng(4721);
+    int panel=0;
+    for (auto* slice : {&vsLength,&vsN,&vsP,&vsCos}) {
+        ResolutionPanel inclusive(*slice,rng);
+        if (!overlay) inclusive.Draw(c,++panel);
+    }
+    Save(c,"resolutionCanvas",stem+"_resolution.png");
     ComparePValue(rows,stem,subtitle,axes);
     EnergyLoss(rows,p,subtitle,stem);
 }
