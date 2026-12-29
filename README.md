@@ -87,7 +87,7 @@ Analyzer/bin/TPCTrack Out/mixed.root -o mixed_kf.root --set TRACKING.EnergyLossC
 For a small pion and proton example, run `./Analyzer/generate_examples.sh 5`. See the [Analyzer guide](Analyzer/README.md) for commands and configuration, and the [tracking manual](docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf) for reconstruction methods and performance studies.
 
 ### Ξ⁻ and anti-Ξ⁺ production
-
+This generator is intended to test the performance for the in-flight decay originated tracks.
 Use `param/xi.conf` for a secondary-track study with full pad layers and electron diffusion. `Mode xi` generates one unpolarized Ξ⁻ and anti-Ξ⁺ at the target. Each has momentum 1 GeV/c in the laboratory. The direction is isotropic and the two momenta are opposite. Geant4 transports both particles and samples their decay channels, including neutral Λ decays.
 
 From `build/`, run a sample through simulation, tracking and cascade reconstruction.
