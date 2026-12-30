@@ -27,4 +27,5 @@ MassGeV               0         # kalman only, 0 chooses pion/proton from dE/dx
 # TPCTrack and RefitTPC use this geometry for GenFit. It matches the full pad layers.
 GenfitGeometry       ../../param/Geometry/LAMPSGeometry.root    # relative to the manifest, or cwd for --set
 GenfitCovariance     cluster  # cluster, adaptive or constant
-GenfitAbsPdg         211      # 211 pion, 2212 proton. Charge follows curvature.
+GenfitAbsPdg         0        # 0 dE/dx PID, 211 fixed pion, 2212 fixed proton
+GenfitRetryScale     1.5      # retry a failed proton fit once with this momentum factor, 1 disables

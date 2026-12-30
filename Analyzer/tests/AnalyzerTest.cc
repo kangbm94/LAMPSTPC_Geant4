@@ -15,7 +15,14 @@ try {
     for (const std::string mode : {"genfit","kalman","off"}) {
         p.Load(argv[1],{{"TRACKING.EnergyLossCorrection",mode}});
         if (p.energyLoss!=mode || p.genfit.geometry!=bundled.string()) return 7;
+        if (p.genfit.absPdg!=0 || p.genfit.retryScale!=1.5) return 10;
     }
+    p.Load(argv[1],{{"TRACKING.GenfitAbsPdg","2212"},{"TRACKING.GenfitRetryScale","1"}});
+    if (p.genfit.absPdg!=2212 || p.genfit.retryScale!=1.) return 11;
+    try {
+        p.Load(argv[1],{{"TRACKING.GenfitAbsPdg","321"}});
+        return 12;
+    } catch (const std::runtime_error&) {}
     p.Load(argv[1],{{"TRACKING.EnergyLossCorrection","off"},{"TRACKING.GenfitGeometry","custom.root"}});
     if (p.genfit.geometry!=fs::absolute("custom.root").string()) return 9;
     if (!p.removal.enabled || p.recover || p.removal.maxPull!=4.) return 8;
@@ -30,7 +37,7 @@ try {
 
     // Failed reloads must preserve both the run settings and shared lookup.
     for (const auto& key:{"TRACKING.Workers","TRACKING.Unknown","TRACKING.EnergyLossCorrection","TRACKING.SecondarySearch",
-                         "TRACKING.BadClusterRemoval","TRACKING.MaxClusterPull"}) {
+                         "TRACKING.BadClusterRemoval","TRACKING.MaxClusterPull","TRACKING.GenfitRetryScale"}) {
         try {
             p.Load(argv[1],{{key,"-1"}});
             return 3;

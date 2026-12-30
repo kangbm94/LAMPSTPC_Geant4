@@ -1,5 +1,6 @@
 #include "GenfitManager.hh"
 #include "TPCEventIO.hh"
+#include "TPCParticleID.hh"
 #include <SpacepointMeasurement.h>
 #include <TFile.h>
 #include <TGeoManager.h>
@@ -58,7 +59,8 @@ void Exercise(GenfitManager& manager, const TPCEvent& event, bool exact)
     const auto missing=seed.clusterIndices[mid];
     seed.clusterIndices.erase(seed.clusterIndices.begin()+mid);
     auto track=manager.MakeTrack(seed,event.clusters);
-    Check(track.Pdg()==211*seed.ChargeSign(1.),"Incorrect particle sign");
+    Check((std::abs(track.Pdg())==211 || std::abs(track.Pdg())==2212) &&
+          track.Pdg()*seed.ChargeSign(1.)>0,"Incorrect particle hypothesis");
     Check(track.Fit(),"Initial GenFit fit failed");
     auto hit=manager.MakeHit(event.clusters.at(missing),missing,seed);
     const auto near=track.ExtrapolateToPoint(hit.Position());
@@ -73,6 +75,14 @@ void Exercise(GenfitManager& manager, const TPCEvent& event, bool exact)
     Check(duplicate && track.Hits().size()==seed.clusterIndices.size()+2,"Duplicate protection");
     Check(track.Fit(),"Refit failed");
     const auto start=track.ExtrapolateBy(0.);
+    if (exact) {
+        const auto axis=track.ExtrapolateToBeamAxis();
+        const auto& x=axis.position;
+        const auto& p=axis.momentum;
+        Check(x.Perp()<6. && x.Z() < -20. && x.Z() > -24., "Incorrect beam-line approach");
+        Check(std::abs(x.X()*p.X()+x.Y()*p.Y())/p.Perp()<.01,"Not at transverse closest approach");
+        Check(p.Mag()>start.momentum.Mag(),"Backward transport must restore energy");
+    }
     for (double s : {-5.,50.}) {
         const auto result=track.ExtrapolateBy(s);
         const auto delta=result.position-start.position;
@@ -88,6 +98,38 @@ void Exercise(GenfitManager& manager, const TPCEvent& event, bool exact)
     std::cout<<"Closest approach residual "<<(near.position-hit.Position()).Mag()
              <<" mm, refit "<<track.Hits().size()<<" clusters, p = "
              <<start.momentum.Mag()<<" GeV/c\n";
+}
+
+void CheckPIDAndRetry(const char* file, double retry)
+{
+    GenfitManager manager;
+    manager.Initialize(file,1.,"cluster",{},0,retry);
+    auto event=Example();
+    auto& t=event.tracks.front();
+    const auto& gas=TPCGeometryManager::P20;
+    const double p=t.HelixMomentum(1.);
+    t.dEdx=80.*gas.MeanLoss(p,.13957039);
+    Check(manager.MakeTrack(t,event.clusters).Pdg()==211,"Pion dE/dx");
+    t.dEdx=80.*gas.MeanLoss(p,.938272088);
+    Check(manager.MakeTrack(t,event.clusters).Pdg()==2212,"Proton dE/dx");
+    t.sense=1;
+    Check(manager.MakeTrack(t,event.clusters,1.5).Pdg()==-2212,"Retry preserves PID and sign");
+    t.clusterIndices.resize(2); // Force both fit attempts to fail.
+    TTree tree("probe","Retry status");
+    tree.SetDirectory(nullptr);
+    manager.Bind(tree);
+    Check(manager.Process(event)==0 && t.Momentum(1.)==p,"Failed proton fallback");
+    tree.Fill();
+    t.dEdx=0.;
+    Check(manager.Process(event)==0,"Missing dE/dx fallback");
+    tree.Fill();
+    TTreeReader reader(&tree);
+    TTreeReaderValue<std::vector<int>> pdg(reader,"genfitPdg"), initial(reader,"genfitInitialStatus"),
+                                       status(reader,"genfitStatus");
+    TTreeReaderValue<std::vector<double>> scale(reader,"genfitSeedScale");
+    Check(reader.Next() && pdg->at(0)==-2212 && scale->at(0)==retry &&
+          initial->at(0)==-1 && status->at(0)==-1,"Proton retry bookkeeping");
+    Check(reader.Next() && pdg->at(0)==-211 && scale->at(0)==1.,"Pion must not retry");
 }
 }
 
@@ -109,6 +151,8 @@ try {
     const char* name="genfit-test-geometry.root";
     Geometry(name);
     const auto event=Example();
+    CheckPIDAndRetry(name,1.);
+    CheckPIDAndRetry(name,1.5);
     for (std::string model : {"cluster","constant","adaptive"}) {
         GenfitManager manager;
         manager.Initialize(name,1.,model);

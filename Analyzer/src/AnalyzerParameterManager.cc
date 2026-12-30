@@ -60,10 +60,13 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
         throw std::runtime_error("GenFit requires TRACKING.GenfitGeometry pointing to a TGeo file");
     if (tracking.Has("GenfitCovariance")) p.genfit.covariance=tracking.Get("GenfitCovariance").text;
     if (tracking.Has("GenfitAbsPdg")) p.genfit.absPdg=tracking.Get("GenfitAbsPdg");
+    if (tracking.Has("GenfitRetryScale")) p.genfit.retryScale=number("TRACKING","GenfitRetryScale");
+    if (!(p.genfit.retryScale>=1.) || !std::isfinite(p.genfit.retryScale))
+        throw std::runtime_error("GenfitRetryScale must be finite and at least 1");
     if (p.genfit.covariance!="cluster" && p.genfit.covariance!="adaptive" && p.genfit.covariance!="constant")
         throw std::runtime_error("GenfitCovariance must be cluster, adaptive or constant");
-    if (p.genfit.absPdg!=211 && p.genfit.absPdg!=2212)
-        throw std::runtime_error("GenfitAbsPdg must be 211 or 2212");
+    if (p.genfit.absPdg!=0 && p.genfit.absPdg!=211 && p.genfit.absPdg!=2212)
+        throw std::runtime_error("GenfitAbsPdg must be 0, 211 or 2212");
     p.entry = get("DISPLAY","Entry");
     p.track = get("DISPLAY","Track");
     p.cluster = get("DISPLAY","Cluster");

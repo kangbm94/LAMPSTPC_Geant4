@@ -141,7 +141,8 @@ try {
             throw std::runtime_error("Missing GenFit geometry: "+params.genfit.geometry+
                 ". Export it with LAMPSMC --export-geometry or select --set TRACKING.EnergyLossCorrection=kalman or off");
         std::cout<<"GenFit geometry="<<params.genfit.geometry<<"  covariance="<<params.genfit.covariance
-                 <<"  absPdg="<<params.genfit.absPdg<<'\n';
+                 <<"  PID="<<(params.genfit.absPdg ? std::to_string(params.genfit.absPdg) : "dE/dx")
+                 <<"  reference=beamAxis  retryScale="<<params.genfit.retryScale<<'\n';
 #else
         throw std::runtime_error("Rebuild Analyzer with -DLAMPS_WITH_GENFIT=ON");
 #endif

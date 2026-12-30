@@ -50,7 +50,23 @@ Analyzer/bin/CompareTPCRefit Analyzer/out/TPCTrack/mixed_off.root Analyzer/out/T
 
 The `tracking` metadata records the switches. The `refit` object stores the pass description and prevents a second pass through `RefitTPC`.
 
-## Kalman energy-loss correction
+## GenFit momentum at the beam axis
+
+The default `TRACKING.GenfitAbsPdg=0` chooses between the pion and proton P20 bands by distance in log dE/dx at the helix momentum. The PID model uses 0.80 times the mean gas loss. Missing or invalid dE/dx selects a pion. Charge follows the signed field and curvature. Fixed hypotheses 211 and 2212 remain available for controls.
+
+After fitting, GenFit propagates from the first fitted hit to closest approach to the line x = y = 0. The fitted trajectory determines z and the transverse distance of closest approach. No generator ID, vertex or momentum enters this operation. For displaced tracks, this reference can differ from the production vertex.
+
+A failed proton or antiproton fit gets one fresh attempt with the same hits and direction and a scaled momentum seed. `--set TRACKING.GenfitRetryScale=1` disables the default 1.5× retry. A failed correction leaves the helix momentum available. For GenFit inputs, `RefitTPC` takes the field and covariance from the input and the geometry, PID and retry settings from the current configuration.
+
+| Track branch | Meaning |
+|---|---|
+| `genfitPdg` | Signed mass hypothesis |
+| `genfitInitialStatus`, `genfitStatus` | First and final result. 1 success, 0 no helix, −1 failed fit, −2 fit exception, −3 failed extrapolation |
+| `genfitSeedScale` | Final seed factor. A value above 1 marks a retry |
+| `genfitFirstP` | First fitted momentum magnitude in GeV/c before beam-axis propagation |
+| `genfitX/Y/Z`, `genfitPx/Py/Pz` | Position (mm) and momentum (GeV/c) at closest approach in files marked `genfitReference=beamAxis`. Earlier files store the first measurement |
+
+## Standalone P20 Kalman energy-loss correction
 
 The compiled tracker defaults to GenFit. For the standalone P20 filter, use the following commands from `build/`.
 
@@ -149,7 +165,7 @@ The charge sign distinguishes particles and antiparticles. Below the proton refe
 2. For candidates within 15 MeV/c² of the Λ mass, extrapolate the neutral momentum backward to a distinct pion of the same sign as the first pion. Require positive Λ flight and at most 10 mm separation at each vertex. Combine the three measured four-momenta to reconstruct Ξ⁻ or anti-Ξ⁺.
 3. Combine opposite Ξ candidates within 25 MeV/c² of the Ξ mass if their six track indices are distinct. The pair uses the momenta at the two decay vertices. The reconstructed pair momentum can differ from zero because of propagation in the field, material effects and fit errors.
 
-These default cuts are starting values. The algorithm assumes unit charges and outward motion in a uniform axial field. It searches backward by at most half a turn or 2 m, allowing up to 15 mm forward from the first projection. With energy-loss correction enabled, the vertex uses the momentum magnitude at the first measurement. The extrapolation from that measurement to the vertex adds no further material correction.
+These default cuts are starting values. The algorithm assumes unit charges and outward motion in a uniform axial field. It searches backward by at most half a turn or 2 m, allowing up to 15 mm forward from the first projection. The cascade code takes the magnitude at the stored reference point (beam-axis approach for current GenFit files, first measurement for the P20 filter). It adds no further material correction to the decay vertex. A displaced daughter may have a different production momentum.
 
 A displaced proton or antiproton fit can start before the Λ decay. If the first Λ search fails the distance cut at the baryon's 15 mm forward limit, a second search extends along that helix to the smaller of its measured length and `baryonSearch` (default 100 mm). It requires an interior solution beyond 15 mm and a separation below half the ordinary cut. Set `baryonSearch` to zero to disable it. The retry uses the stored fit and requires `trackLength`. The `lambdas` and `cascades` trees record `vertexRetry` and `baryonPath` (signed path in mm from the first projection).
 

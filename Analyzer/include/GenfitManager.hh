@@ -23,11 +23,12 @@ public:
 
     void Initialize(const std::filesystem::path& geometry, double bzTesla,
                     const std::string& covariance = "cluster", TPCFitOptions fit = {},
-                    int absPdg = 211);
+                    int absPdg = 0, double retryScale = 1.5);
     LAMPSGenfitHit MakeHit(const TPCHitCluster& cluster, int index,
                            const TPCHelixTrack& seed) const;
     LAMPSGenfitTrack MakeTrack(const TPCHelixTrack& seed,
-                               const std::vector<TPCHitCluster>& clusters) const;
+                               const std::vector<TPCHitCluster>& clusters,
+                               double seedScale = 1.) const;
     void Bind(TTree& tree);
     std::size_t Process(TPCEvent& event);
 
@@ -36,10 +37,12 @@ private:
     enum class Model { Cluster, Adaptive, Constant };
     Model model_ = Model::Cluster;
     TPCFitOptions fit_;
-    int absPdg_ = 211;
+    int absPdg_ = 0;
+    double retryScale_ = 1.5;
     double bz_ = 0.;
     std::unique_ptr<TGeoManager> geometry_;
     std::unique_ptr<genfit::ConstField> field_;
-    std::vector<int> status_, pdg_;
+    std::vector<int> status_, pdg_, initialStatus_;
+    std::vector<double> seedScale_, firstP_;
     std::vector<double> x_, y_, z_, px_, py_, pz_, chi2_, ndf_;
 };

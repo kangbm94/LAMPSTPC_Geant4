@@ -29,8 +29,6 @@ printf '/run/beamOn %s\n' "$events" > "$out/run.mac"
 # Both examples use the same TPC geometry. Keep the export with the samples.
 ./LAMPSMC -c param/pion.conf --export-geometry "$out/geometry.root"
 for species in pion proton; do
-    pdg=211
-    if [[ $species == proton ]]; then pdg=2212; fi
     base="$out/${species}s"
     echo "Generating $events $species events in $base.root"
     ./LAMPSMC -c "param/$species.conf" -m "$out/run.mac" \
@@ -38,7 +36,7 @@ for species in pion proton; do
 
     name="${tag}_${species}s"
     "$analyzer/bin/TPCTrack" "$base.root" -o "${name}_tracked.root" \
-        --set "TRACKING.GenfitGeometry=$out/geometry.root" --set "TRACKING.GenfitAbsPdg=$pdg"
+        --set "TRACKING.GenfitGeometry=$out/geometry.root"
     "$analyzer/bin/HitDisplay" "$base.root" -o "$name.png"
     "$analyzer/bin/ClusterDisplay" "$base.root" -o "$name.png"
     "$analyzer/bin/EventDisplay" "$analyzer/out/TPCTrack/${name}_tracked.root" -o "$name.png"

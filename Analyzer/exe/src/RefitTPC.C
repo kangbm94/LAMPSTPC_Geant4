@@ -10,6 +10,7 @@
 #include "TROOT.h"
 #include "TSystem.h"
 #include <iostream>
+#include <iomanip>
 #include <filesystem>
 #else
 #include "../../include/LoadAnalyzer.hh"
@@ -62,7 +63,7 @@ struct Reader {
 };
 
 std::string Run(const std::string& input,const std::string& output,TPCClusterRefit pass,
-                const std::string& geometryPath={})
+                const GenfitSettings& genfit={})
 {
     TDirectory::TContext context;
     TFile source(input.c_str(),"READ");
@@ -79,36 +80,39 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     pass.fit=TPCFitOptions::FromMetadata(config->GetTitle());
     std::istringstream metadata(config->GetTitle());
     std::ostringstream settings;
+    const bool usesGenfit=TPCKalmanReader::UsesGenfit(&source);
     for (std::string token; metadata>>token;) {
         const auto key=token.substr(0,token.find('='));
         if (key=="minClusters") pass.minClusters=std::stoi(token.substr(token.find('=')+1));
+        if (usesGenfit && (key=="genfitAbsPdg" || key=="genfitRetryScale" || key=="genfitReference"))
+            continue;
         if (key!="propagationSearch" && key!="badClusterRemoval" && key!="maxClusterPull")
             settings<<token<<' ';
     }
+    if (usesGenfit)
+        settings<<std::setprecision(17)<<"genfitAbsPdg="<<genfit.absPdg<<" genfitReference=beamAxis "
+                <<"genfitRetryScale="<<genfit.retryScale<<' ';
     settings<<pass.Metadata();
     const auto energyLoss=TPCKalmanFilter::FromMetadata(config->GetTitle());
-    // Repeat the original correction with the recorded fit settings. The
-    // geometry location belongs to the current Analyzer configuration.
+    // Retain the input field, covariance and correction mode. Use current PID and retry settings.
 #ifdef LAMPS_HAS_GENFIT
     std::unique_ptr<GenfitManager> genfitManager;
-    if (TPCKalmanReader::UsesGenfit(&source)) {
-        if (geometryPath.empty()) return "GenFit refit requires TRACKING.GenfitGeometry";
+    if (usesGenfit) {
+        if (genfit.geometry.empty()) return "GenFit refit requires TRACKING.GenfitGeometry";
         double bz=0.;
         std::string covariance;
-        int absPdg=0;
         std::istringstream settings(config->GetTitle());
         for (std::string item; settings>>item;) {
             const auto eq=item.find('=');
             const auto key=item.substr(0,eq), value=item.substr(eq+1);
             if (key=="genfitCovariance") covariance=value;
             if (key=="genfitBz") bz=std::stod(value);
-            if (key=="genfitAbsPdg") absPdg=std::stoi(value);
         }
         genfitManager=std::make_unique<GenfitManager>();
-        genfitManager->Initialize(geometryPath,bz,covariance,pass.fit,absPdg);
+        genfitManager->Initialize(genfit.geometry,bz,covariance,pass.fit,genfit.absPdg,genfit.retryScale);
     }
 #else
-    if (TPCKalmanReader::UsesGenfit(&source)) return "Use RefitTPC compiled with LAMPS_WITH_GENFIT=ON";
+    if (usesGenfit) return "Use RefitTPC compiled with LAMPS_WITH_GENFIT=ON";
 #endif
     tpc_io::PadReader pads(data,"hit");
     Reader reader{pads.reader};
@@ -145,7 +149,7 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     }
     dest.cd();
 #ifdef LAMPS_HAS_GENFIT
-    if (genfitManager && TNamed("genfitGeometry",geometryPath.c_str()).Write()<=0)
+    if (genfitManager && TNamed("genfitGeometry",genfit.geometry.c_str()).Write()<=0)
         return "Cannot write GenFit geometry reference";
 #endif
     if (auto* origin=source.Get<TNamed>("input")) origin->Write();

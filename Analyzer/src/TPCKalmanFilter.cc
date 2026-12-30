@@ -1,3 +1,4 @@
+#include "../include/TPCParticleID.hh"
 #include "../include/TPCKalmanFilter.hh"
 #include <array>
 #include <iomanip>
@@ -13,22 +14,10 @@ namespace tpc_kalman {
 enum Coordinate { U, Z, Heading, Dip, InvP, N };
 using State = std::array<double,N>;
 using Covariance = std::array<State,N>;
-constexpr double pion = .13957039, proton = .938272088;
 
 struct Plane {
     double s, u, z, sigmaU, sigmaZ;
 };
-
-double ChooseMass(const TPCHelixTrack& track, double p, const TPCMaterial& gas)
-{
-    // Same response scale as Xi PID. Only measured charge and curvature enter.
-    if (!(track.dEdx>0.) || !std::isfinite(track.dEdx)) return pion;
-    auto distance = [&](double mass) {
-        const double expected = .8*gas.MeanLoss(std::max(p,.1*mass),mass);
-        return std::abs(std::log(.01*track.dEdx/expected));
-    };
-    return distance(proton)<distance(pion) ? proton : pion;
-}
 
 bool Physical(const State& x)
 {
@@ -158,7 +147,8 @@ TPCKalmanResult TPCKalmanFilter::Filter(const std::vector<TPCHitCluster>& cluste
     if (!(seed>0.) || !std::isfinite(seed) || !(t.length>0.) || std::abs(t.sense)!=1)
         return {Result::InvalidPath};
     const double k=t.sense/t.helix_r;
-    const double mass=massGeV>0. ? massGeV : ChooseMass(t,seed,geometry.MaterialAt(t.PositionAt(0.)));
+    const double mass=massGeV>0. ? massGeV :
+        TPCParticleID::FromDedx(t.dEdx,seed,geometry.MaterialAt(t.PositionAt(0.))).massGeV;
     const Transport transport{t,geometry,mass,t.sense*std::abs(bz)*.000299792458,k};
     std::vector<Plane> planes;
     planes.reserve(t.clusterIndices.size());

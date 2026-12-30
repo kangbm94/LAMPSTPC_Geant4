@@ -15,7 +15,7 @@ void RefitTPC(const Run& r)
 {
     const auto& p=r.params;
     const auto error=tpc_refit::Run(r.input,r.output,{p.propagation,{},p.removal,p.recover},
-                                    p.genfit.geometry);
+                                    p.genfit);
     if (!error.empty()) throw std::runtime_error(error);
 }
 

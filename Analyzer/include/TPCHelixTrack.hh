@@ -21,7 +21,7 @@ struct TPCKalmanResult {
 /// Keeps ordered cluster indices, fit diagnostics and optional momentum corrections.
 struct TPCHelixTrack {
     TPCKalmanResult kalman;
-    double genfitP = TPCKalmanResult::missing; // GeV/c at the first fitted measurement
+    double genfitP = TPCKalmanResult::missing; // GeV/c at closest approach to the beam axis
     std::vector<int> clusterIndices; // inner to outer
     std::string method;
     int patternflag = -1; // 0 following, 1 beam-axis Hough, 2 secondary Hough
