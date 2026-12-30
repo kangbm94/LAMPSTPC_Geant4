@@ -79,22 +79,37 @@ struct TPCParticleID {
         return std::abs(std::log(.01*dedx/ExpectedLoss(rigidity,gas,scale))); // eV/mm to keV/cm
     }
 
+    struct Scores {
+        double dEdx=0., time=0.;
+        double Combined() const { return dEdx+time; }
+    };
+
+    static size_t HypothesisCount(int sign,bool ions)
+    {
+        return ions && sign>0 ? Species().size() : 2;
+    }
+
     // The mass/charge ratio predicts the time without first choosing a charge
     // from GenFit. Approximate propagation of a 4% rigidity uncertainty adds
     // to the hit resolution. A heavy-tailed penalty limits mismatched hits.
-    double Score(double dedx, double rigidity, double scale, TPCPIDTiming tof={}) const
+    Scores Components(double dedx, double rigidity, double scale, TPCPIDTiming tof={}) const
     {
-        double score=0.;
+        Scores score;
         if (dedx>0. && std::isfinite(dedx))
-            score=std::pow(Distance(dedx,rigidity,TPCGeometryManager::P20,scale)/logWidth,2);
+            score.dEdx=std::pow(Distance(dedx,rigidity,TPCGeometryManager::P20,scale)/logWidth,2);
         if (tof.Valid() && rigidity>0.) {
             const double u=massGeV/(z*rigidity);
             const double predicted=tof.pathMM/299.792458*std::hypot(1.,u);
             const double sigma=std::hypot(.001*tof.sigmaPs,.04*predicted*u*u/(1.+u*u));
             const double pull=(tof.timeNS-predicted)/std::max(sigma,1.e-6);
-            score+=4.*std::log1p(pull*pull/4.);
+            score.time=4.*std::log1p(pull*pull/4.);
         }
         return score;
+    }
+
+    double Score(double dedx, double rigidity, double scale, TPCPIDTiming tof={}) const
+    {
+        return Components(dedx,rigidity,scale,tof).Combined();
     }
 
     // Keep the unit-charge classifier for the standalone P20 filter and pion/proton study.
@@ -122,7 +137,7 @@ struct TPCParticleID {
         if (!(dedx>0.) || !std::isfinite(dedx) || !(rigidity>0.) || !std::isfinite(rigidity))
             return {Species().front()};
         std::vector<std::pair<double,size_t>> ranking;
-        const size_t count=ions && sign>0 ? Species().size() : 2;
+        const size_t count=HypothesisCount(sign,ions);
         for (size_t i=0;i<count;++i)
             ranking.emplace_back(Species()[i].Score(dedx,rigidity,scale,tof),i);
         std::sort(ranking.begin(),ranking.end());

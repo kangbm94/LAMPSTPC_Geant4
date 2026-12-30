@@ -361,6 +361,20 @@ After adopting a new table in `include/TPCDEdxBands.inc`, rebuild with `cmake --
 
 Running `TPCPerformance` preserves the original GenFit assignments. The `*_ion_pid.png` panel describes those stored fits. Run `TPCTrack` with a fresh output name to apply the new criteria during fitting. The `tracking` metadata records the PID calibration, timing switch and resolution.
 
+#### PID score plots
+
+Use `bin/TPCPerformance out/TPCTrack/ions_tracked.root --mode ion -o ions_scores.root` from `Analyzer/`. Look in `out/TPCPerformance/figs/` for these figures.
+
+| Filename suffix | What to read |
+|---|---|
+| `_pid_scores.png` | For each generated species, compare the true hypothesis with the lowest-scoring alternative on each track. |
+| `_pid_score_{combined,tof,dedx}.png` | Each panel fixes the generated species. The horizontal axis lists the hypotheses tested before fitting. The blue point marks the true species. |
+| `_pid_score_{combined,tof,dedx}_pq.png` | Each curve shows one hypothesis versus signed helix p/q, using medians in 0.05 GeV/c bins with at least 20 tracks. |
+
+Lower scores are preferred. The vertical axis is logarithmic. Points on the species plots show medians and bars span the 16th to 84th percentiles. All three scores use the same TOF-matched tracks. The combined score is the track-by-track sum of the dE/dx and timing penalties, before adding any GenFit fit-quality term. Its median can differ from the sum of the two medians.
+
+The ROOT tree `pidScoresByTrack` has one entry per selected primary with both measurements. Use the same index into `hypothesisPdg`, `scoreDEdx`, `scoreTOF` and `scoreCombined`. The branch `pOverQ` uses the initial helix rigidity and measured charge sign. The figures group tracks by generated `pdg` and require that species to be among the tested hypotheses. Tracks with a charge-sign mismatch remain in the tree. The ROOT parameter `pidScorePlotted` counts the tracks in the species plots.
+
 ### Proton–pion PID separation
 
 Use a mixed sample to measure how well dE/dx distinguishes protons from charged pions. The figure `figs/<stem>_pid_separation.png` uses one selected match per generated primary. The generated PDG code labels the species (2212 or ±211). The measurement uses each track's reconstructed dE/dx and either fitted momentum (elementary) or fitted rigidity `pFit/fitAbsCharge` (ion).

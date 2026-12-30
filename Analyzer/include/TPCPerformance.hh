@@ -75,6 +75,11 @@ std::vector<Particle> Match(std::map<int,Particle>& particles, const Winners& wi
            const Ints& nClusters, const Reals& length, const Reals& radius,
            const Reals& pitch, double bz);
 
+/// Pre-fit score distributions for matched primaries, grouped by generated species.
+std::vector<std::string> PIDScoreFigures();
+void PlotPIDScores(const std::vector<Primary>& rows, const std::string& stem, bool ionMode,
+                   bool pidIons, double dEdxScale, double tofSigmaPs);
+
 double Quantile(const Reals& sorted, double fraction);
 double Width68(const Reals& sorted);
 void Plot(const std::vector<Primary>& rows, const std::string& stem, const std::string& policy,

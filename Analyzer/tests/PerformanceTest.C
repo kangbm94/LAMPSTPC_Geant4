@@ -2,6 +2,7 @@
 #include "../src/TPCTOF.cc"
 #include "../src/TPCPerformance.cc"
 #include "../src/TPCPerformancePlots.cc"
+#include "../src/TPCPIDScores.cc"
 #include <chrono>
 
 namespace PerformanceChecks {
@@ -229,6 +230,11 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
             std::filesystem::exists(stem+suffix)) return false;
         std::filesystem::remove(image);
     }
+    for (const auto& suffix:PIDScoreFigures()) {
+        const auto image=dir/"figs"/(std::string("tracked_study")+suffix);
+        if (!std::filesystem::is_regular_file(image)) return false;
+        std::filesystem::remove(image);
+    }
     std::filesystem::remove(dir/"figs");
     return ok;
 }
@@ -404,6 +410,46 @@ bool PidPlot(const std::string& stem)
            std::abs(median->GetPointY(0)-2.)<1.e-12;
 }
 
+bool CheckScores(const std::string& stem)
+{
+    TDirectory::TContext context;
+    Primary pion{0,7,-211,-1.,.45,.5};
+    pion.recoIndex=0;
+    pion.rigidity=.426;
+    pion.dEdx=142.;
+    pion.pidCombinedPdg=-211;
+    pion.tof.status=1;
+    pion.tof.time=3.1;
+    pion.tof.path=800.;
+    pion.tof.pOverQ=-.46; // The signed x coordinate must use the initial rigidity.
+    std::vector<Primary> rows(20,pion);
+    rows.push_back(pion);
+    rows.back().tof.status=0;
+    rows.push_back(pion);
+    rows.back().pdg=211; // Wrong sign. Keep raw scores but omit from the graphs.
+    {
+        TFile out((stem+".root").c_str(),"CREATE");
+        PlotPIDScores(rows,stem,false,true,.58,300.);
+    }
+    TFile file((stem+".root").c_str());
+    auto* tree=file.Get<TTree>("pidScoresByTrack");
+    auto* g=file.Get<TGraphAsymmErrors>("pid_combined_PiMinus_pi_pOverQ");
+    if (!tree || tree->GetEntries()!=21 || !g || g->GetN()!=1 ||
+        std::abs(g->GetPointX(0)+.425)>1.e-12 ||
+        file.Get<TParameter<Long64_t>>("pidScorePlotted")->GetVal()!=20) return false;
+    TTreeReader reader(tree);
+    TTreeReaderValue<Ints> code(reader,"hypothesisPdg");
+    TTreeReaderValue<Reals> total(reader,"scoreCombined"),time(reader,"scoreTOF"),loss(reader,"scoreDEdx");
+    if (!reader.Next() || *code!=Ints{-211,-2212}) return false;
+    for (size_t j=0;j<code->size();++j) {
+        const auto& h=TPCParticleID::Lookup(-code->at(j));
+        const double expected=h.Score(pion.dEdx,pion.rigidity,.58,{800.,3.1,300.});
+        if (total->at(j)!=expected || expected!=time->at(j)+loss->at(j) ||
+            loss->at(j)!=h.Score(pion.dEdx,pion.rigidity,.58)) return false;
+    }
+    return g->GetPointY(0)==total->front();
+}
+
 bool Plots(bool withGenfit=true)
 {
     TDirectory::TContext context;
@@ -497,6 +543,9 @@ bool Plots(bool withGenfit=true)
              std::abs(width->GetVal()-.0306)<1.e-12 && std::abs(graph->GetPointY(0)-3.06)<1.e-12;
     }
     if (withGenfit) {
+        if (!CheckScores(stem+"_scores")) return false;
+        for (const auto& suffix:PIDScoreFigures()) fs::remove(stem+"_scores"+suffix);
+        fs::remove(stem+"_scores.root");
         if (!PidPlot(stem+"_bands")) return false;
         for (auto suffix : {".root","_dedx.png","_pid_separation.png"}) fs::remove(stem+"_bands"+suffix);
         if (!IonLossPlot(stem+"_ions")) return false;
