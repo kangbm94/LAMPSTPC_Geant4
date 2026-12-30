@@ -24,6 +24,16 @@ public:
         TVector3 position;
         double time;
     };
+    // Shared by tracking and performance. Register before reading the first entry.
+    class HitReader {
+        using D=TTreeReaderValue<Reals>;
+        using I=TTreeReaderValue<Ints>;
+        std::unique_ptr<D> x,y,z,time;
+        std::unique_ptr<I> detector,segment;
+    public:
+        HitReader(TTreeReader& reader,TTree& tree);
+        std::vector<Hit> Read() const;
+    };
     static constexpr double matchWindow=45.; // mm
     static constexpr double defaultSigmaPs=300.;
     static std::vector<TOFResult> Match(const std::vector<TPCHelixTrack>& tracks,
@@ -37,8 +47,9 @@ public:
 private:
     using D=TTreeReaderValue<Reals>;
     using I=TTreeReaderValue<Ints>;
-    std::unique_ptr<D> cx,cy,z0,phi,x,y,z,time;
-    std::unique_ptr<I> sense,detector,segment;
+    std::unique_ptr<D> cx,cy,z0,phi;
+    std::unique_ptr<I> sense;
+    HitReader hitReader;
     Ints signs;
     std::vector<TOFResult> matches;
 };

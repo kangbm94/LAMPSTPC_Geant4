@@ -1,4 +1,5 @@
 #include "../include/TPCPerformance.hh"
+#include "../include/TPCParticleID.hh"
 #include "../include/AnalyzerOutput.hh"
 #include "../include/TPCKalmanReader.hh"
 #include "TTree.h"
@@ -114,6 +115,8 @@ void Particle::Bind(TTree& tree)
     tree.Branch("deltaPOverP",&deltaPOverP);
     tree.Branch("dEdx",&dEdx);
     tof.Bind(tree);
+    tree.Branch("pidDEdxPdg",&pidDEdxPdg);
+    tree.Branch("pidCombinedPdg",&pidCombinedPdg);
 }
 
 namespace {
@@ -260,7 +263,8 @@ struct Reconstruction {
                (!methods || (**methods).size()==count) && (!purity || (**purity).size()==count);
     }
 
-    void SetTrackProperties(Particle& row, const std::vector<ClusterQuality>& quality)
+    void SetTrackProperties(Particle& row, const std::vector<ClusterQuality>& quality,
+                            double scale,double sigmaPs,bool ions)
     {
         if (row.recoIndex<0) return;
         const size_t i = row.recoIndex;
@@ -285,6 +289,14 @@ struct Reconstruction {
         row.pHelix = row.rigidity*row.fitAbsCharge;
         row.pFit = row.fitted && kalman.Status(i)==1 ? kalman.Momentum(i) : row.pHelix;
         row.tof=tof.Result(i,row.pFit,row.fitAbsCharge);
+        if (row.rigidity>0. && row.dEdx>0. && std::isfinite(row.dEdx) && std::isfinite(row.tof.pOverQ)) {
+            const int sign=row.tof.pOverQ>0. ? 1 : -1;
+            auto identify=[&](TPCPIDTiming timing) {
+                return sign*TPCParticleID::Candidates(row.dEdx,row.rigidity,sign,0,ions,scale,timing).front().absPdg;
+            };
+            row.pidDEdxPdg=identify({});
+            if (row.tof.status) row.pidCombinedPdg=identify({row.tof.path,row.tof.time,sigmaPs});
+        }
         if (row.pGen>0.) row.deltaPOverP = row.pFit/row.pGen-1.;
         if (chi2 && row.fitted) {
             row.chi2 = (**chi2).at(i);
@@ -305,7 +317,7 @@ struct Reconstruction {
 }
 
 std::string Run(const std::string& tracked, const std::string& policy, double bz,
-                const std::string& output, bool ionMode, double dEdxScale, double tofSigmaPs)
+                const std::string& output, bool ionMode, double dEdxScale, double tofSigmaPs, bool pidIons)
 {
     namespace fs = std::filesystem;
     if (!(tofSigmaPs>=0.) || !std::isfinite(tofSigmaPs)) return "Invalid TOF time resolution";
@@ -342,7 +354,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
     fs::create_directories(figures,ec);
     if (ec) return "Cannot create "+figures.string()+": "+ec.message();
     std::vector<std::string> figureSuffixes = {"_generator.png","_efficiency.png","_resolution.png","_dedx.png",
-                                             "_tof_separation.png","_pid_separation.png","_fit_quality.png","_resolution_pvalue.png"};
+                                             "_pid_combined.png","_tof_separation.png","_pid_separation.png","_fit_quality.png","_resolution_pvalue.png"};
     if (fit.HasGenfit()) figureSuffixes.push_back("_resolution_genfit.png");
     for (const auto& suffix : figureSuffixes)
         if (fs::exists(figureStem+suffix)) return "Output already exists: "+figureStem+suffix;
@@ -397,7 +409,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
             for (size_t i=0; i<candidates.size(); ++i) {
                 row = candidates[i];
                 row.eventID = eventID;
-                fit.SetTrackProperties(row,quality);
+                fit.SetTrackProperties(row,quality,dEdxScale,tofSigmaPs,pidIons);
                 if (std::isfinite(row.chi2Ndf)) {
                     diagnostics.chi2.Fill(row.chi2);
                     diagnostics.reduced.Fill(row.chi2Ndf);
@@ -412,7 +424,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
             for (const auto& pair : truthRows) {
                 row = pair.second;
                 if (row.parentID!=0) continue;
-                fit.SetTrackProperties(row,quality);
+                fit.SetTrackProperties(row,quality,dEdxScale,tofSigmaPs,pidIons);
                 if (particles.Fill()<0) throw std::runtime_error("Failed to write primary");
                 rows.push_back(row);
             }
@@ -422,6 +434,8 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
         TNamed("tracking",config->GetTitle()).Write();
         TNamed("policy",policy.c_str()).Write();
         TParameter<double>("BzTesla",bz).Write();
+        TNamed("pidCalibration",TPCParticleID::calibration).Write();
+        TParameter<int>("pidIons",pidIons).Write();
         TNamed("performanceMode",ionMode ? "ion" : "elementary").Write();
         if (ionMode) {
             figureSuffixes.push_back("_dedx_ions.png");

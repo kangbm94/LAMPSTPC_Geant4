@@ -90,7 +90,7 @@ std::vector<TOFResult> TOFMatcher::Match(const std::vector<TPCHelixTrack>& track
     return result;
 }
 
-TOFMatcher::TOFMatcher(TTreeReader& reader,TTree& tree)
+TOFMatcher::TOFMatcher(TTreeReader& reader,TTree& tree) : hitReader(reader,tree)
 {
     for (auto key:{"helix_cx","helix_cy","helix_z0","helix_phi0","helix_sense"})
         if (!tree.GetBranch(key)) return;
@@ -99,6 +99,10 @@ TOFMatcher::TOFMatcher(TTreeReader& reader,TTree& tree)
     z0=std::make_unique<D>(reader,"helix_z0");
     phi=std::make_unique<D>(reader,"helix_phi0");
     sense=std::make_unique<I>(reader,"helix_sense");
+}
+
+TOFMatcher::HitReader::HitReader(TTreeReader& reader,TTree& tree)
+{
     for (auto key:{"TOFX","TOFY","TOFZ","TOFTime","TOFDetector","TOFSegment"})
         if (!tree.GetBranch(key)) return;
     x=std::make_unique<D>(reader,"TOFX");
@@ -129,14 +133,19 @@ void TOFMatcher::Read(int eventID,double sigmaPs,double bz,const Ints& fitted,
         t.length=length.at(i);
         if (std::abs(t.sense)==1) signs[i]=t.ChargeSign(bz);
     }
-    if (!time) return;
+    matches=Match(tracks,hitReader.Read(),eventID,sigmaPs);
+}
+
+std::vector<TOFMatcher::Hit> TOFMatcher::HitReader::Read() const
+{
+    if (!time) return {};
     const size_t n=(**time).size();
     if ((**detector).size()!=n || (**segment).size()!=n || (**x).size()!=n ||
         (**y).size()!=n || (**z).size()!=n) throw std::runtime_error("Inconsistent TOF hit arrays");
     std::vector<Hit> hits;
     for (size_t j=0;j<n;++j)
         hits.push_back({(**detector)[j],(**segment)[j],{(**x)[j],(**y)[j],(**z)[j]},(**time)[j]});
-    matches=Match(tracks,hits,eventID,sigmaPs);
+    return hits;
 }
 
 TOFResult TOFMatcher::Result(size_t i,double momentum,int absCharge) const

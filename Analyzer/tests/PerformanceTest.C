@@ -207,7 +207,7 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
               "patternflag==1 && abs(trackPurity-2./3.)<1e-12 && abs(clusterPurity-1./3.)<1e-12")==1 &&
              primaries && primaries->GetEntries("recoIndex==-1 && patternflag==-1 && TMath::IsNaN(trackPurity)")==1 &&
              tracks->GetEntries(selection)==1 &&
-             tracks->GetEntries("tofStatus==0 && TMath::IsNaN(tofMass2)")==1 &&
+             tracks->GetEntries("tofStatus==0 && pidCombinedPdg==0 && TMath::IsNaN(tofMass2)")==1 &&
              tracks->GetEntries("abs(rigidity-.2098547206)<1e-12")==1 &&
              tracks->GetEntries(genfit==-1 ? "genfitPdg==1000020040 && genfitCharge==2 && fitAbsCharge==2 && pHelix==2*rigidity" :
                                              "pHelix==rigidity")==1 &&
@@ -218,7 +218,7 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
     }
     std::filesystem::remove(input);
     std::filesystem::remove(stem+".root");
-    for (auto suffix : {"_generator.png","_efficiency.png","_resolution.png","_dedx.png","_tof_separation.png","_pid_separation.png",
+    for (auto suffix : {"_generator.png","_efficiency.png","_resolution.png","_dedx.png","_tof_separation.png","_pid_combined.png","_pid_separation.png",
                         "_fit_quality.png","_resolution_pvalue.png","_resolution_genfit.png"}) {
         const auto image = dir/"figs"/(std::string("tracked_study")+suffix);
         if (!genfit && std::string(suffix)=="_resolution_genfit.png") {
@@ -243,8 +243,10 @@ bool LossCurves(TFile& file)
     for (const auto& ref : {Reference{"dEdxBetheBlochPion",2.345,3},
                             Reference{"dEdxBetheBlochKaon",3.431,0},
                             Reference{"dEdxBetheBlochProton",6.909,4}}) {
+        const double expected=ref.panel ? TPCParticleID::Species()[ref.panel-3].ExpectedLoss(.5,TPCGeometryManager::P20)
+                                        : .58*ref.loss;
         auto* curve = file.Get<TGraph>(ref.key);
-        if (!curve || !std::isfinite(curve->Eval(.5)) || std::abs(curve->Eval(.5)-.58*ref.loss)>.005)
+        if (!curve || !std::isfinite(curve->Eval(.5)) || std::abs(curve->Eval(.5)-expected)>.005)
             return false;
         for (int i=1; i<=4; ++i) {
             auto* pad = body->GetPad(i);
@@ -298,7 +300,7 @@ bool IonLossPlot(const std::string& stem)
         const auto& h=TPCParticleID::Lookup(rows[i].pdg);
         auto* band=file.Get<TH2D>(Form("dEdxVsPFit%s",key));
         auto* curve=file.Get<TGraph>(Form("dEdxBetheBloch%s",key));
-        const double expected=.72*h.z*h.z*tpc_p20::MeanLoss(.5*h.z,h.massGeV);
+        const double expected=h.ExpectedLoss(.5,TPCGeometryManager::P20,.72);
         if (!band || band->GetBinContent(band->FindBin(.405,5.+i))!=1 ||
             !curve || std::abs(curve->Eval(.5)/expected-1.)>1.e-3) return false;
         ++i;
@@ -431,6 +433,7 @@ bool Plots(bool withGenfit=true)
             // Exactly 0.01 and an unavailable probability are both excluded.
             rows[i].pValue = i<3 ? .25 : i<8 ? 0. : i==8 ? .01 : missing;
         }
+        // These reconstructed tracks have dE/dx but no TOF hits.
         // Reproduce an interactive session where the selected pad differs from gPad.
         TCanvas other("other","other");
         auto* previous = gROOT->GetSelectedPad();
@@ -442,6 +445,8 @@ bool Plots(bool withGenfit=true)
         TFile file((stem+".root").c_str());
         auto* joint = file.Get<TEfficiency>("efficiency2D");
         auto* tof = file.Get<TEfficiency>("tofMatchEfficiency");
+        if (!file.Get("combinedPidCanvas") || file.Get<TH1D>("pidCombinedFailed")->Integral()!=10 ||
+            file.Get<TH2D>("pidCombinedMatched")->GetEntries()!=0) return false;
         if (!tof || tof->GetTotalHistogram()->GetEntries()!=10 ||
             tof->GetPassedHistogram()->Integral()!=0 ||
             file.Get<TParameter<Long64_t>>("tofFailed")->GetVal()!=10) return false;
@@ -505,7 +510,7 @@ bool Plots(bool withGenfit=true)
                             "_elementary.root","_elementary_dedx.png","_elementary_pid_separation.png"})
             fs::remove(stem+"_ions"+suffix);
     }
-    for (auto suffix : {".root","_efficiency.png","_resolution.png","_dedx.png","_tof_separation.png","_pid_separation.png",
+    for (auto suffix : {".root","_efficiency.png","_resolution.png","_dedx.png","_tof_separation.png","_pid_combined.png","_pid_separation.png",
                         "_resolution_pvalue.png","_resolution_genfit.png"}) fs::remove(stem+suffix);
     fs::remove(dir);
     return ok;

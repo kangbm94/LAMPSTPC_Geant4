@@ -1,5 +1,7 @@
 #pragma once
 #include "TPCHitClustering.hh"
+#include "TPCTOF.hh"
+#include "TPCParticleID.hh"
 #include "TPCPatternRecognition.hh"
 #include "TPCSecondarySearch.hh"
 #include "TPCClusterRefit.hh"
@@ -20,6 +22,8 @@ struct TPCEvent {
     std::vector<int> hitCluster, clusterTrack, trackNClusters;
     std::vector<int> ownerOffset, ownerTrackID, ownerNElectrons;
     tpc_performance::Ownership ownership;
+
+    std::vector<tpc_performance::TOFMatcher::Hit> tofHits;
 
     void Associate();
 };
@@ -57,6 +61,14 @@ struct GenfitSettings {
     int absPdg = 0; // 0 selects hypotheses from dE/dx and rigidity
     double retryScale = 1.5; // 1 disables the second baryon/ion fit
     bool ions = true;
+    bool useTOF = true;
+    double tofSigmaPs = tpc_performance::TOFMatcher::defaultSigmaPs;
+
+    std::string PIDMetadata() const
+    {
+        return std::string(" pidCalibration=")+TPCParticleID::calibration+
+               " genfitUseTOF="+std::to_string(useTOF)+" tofSigmaPs="+std::to_string(tofSigmaPs);
+    }
 };
 
 /// Coordinates clustering, pattern recognition, fitting and momentum correction.

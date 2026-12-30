@@ -28,16 +28,16 @@ try {
     } catch (const std::runtime_error&) {}
     p.Load(argv[1],{{"TRACKING.EnergyLossCorrection","off"},{"TRACKING.GenfitGeometry","custom.root"}});
     if (p.genfit.geometry!=fs::absolute("custom.root").string()) return 9;
-    if (!p.removal.enabled || p.recover || p.removal.maxPull!=4. || p.performanceMode!="elementary" || p.tofSigmaPs!=300.) return 8;
+    if (!p.removal.enabled || p.recover || p.removal.maxPull!=4. || p.performanceMode!="elementary" || p.tofSigmaPs!=300. || !p.genfit.useTOF || p.genfit.tofSigmaPs!=300.) return 8;
     p.Load(argv[1],{{"TRACKING.Workers","3"},{"TRACKING.EnergyLossCorrection","true"},
                     {"TRACKING.DEdxScale","0.73"},
                     {"TRACKING.BadClusterRemoval","false"},{"TRACKING.MaxClusterPull","5.5"},
-                    {"FIELD.Bz","-0.8"},{"DISPLAY.Condition","patternflag==2"},{"PERFORMANCE.Mode","ion"},{"PERFORMANCE.TOFSigmaPs","0"}});
+                    {"FIELD.Bz","-0.8"},{"DISPLAY.Condition","patternflag==2"},{"PERFORMANCE.Mode","ion"},{"PERFORMANCE.TOFSigmaPs","0"},{"TRACKING.GenfitUseTOF","false"}});
     const auto& tracking=gParamManager.Section("TRACKING");
     if (p.workers!=3 || tracking.Get<int>("Workers")!=3 || p.removal.enabled || p.removal.maxPull!=5.5 ||
         p.energyLoss!="kalman" || !tracking.Get<bool>("EnergyLossCorrection") ||
         p.bz!=-0.8 || gParamManager.FIELD.Get<double>("Bz")!=p.bz ||
-        p.condition!="patternflag==2" || p.performanceMode!="ion" || p.tofSigmaPs!=0. ||
+        p.condition!="patternflag==2" || p.performanceMode!="ion" || p.tofSigmaPs!=0. || p.genfit.tofSigmaPs!=0. || p.genfit.useTOF ||
         p.fit.dEdxScale!=.73 || p.xi.pidScale!=.73 ||
         TPCFitOptions::FromMetadata(p.fit.Metadata()).dEdxScale!=.73) return 2;
 

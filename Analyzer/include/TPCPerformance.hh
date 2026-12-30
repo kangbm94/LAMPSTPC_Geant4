@@ -25,6 +25,7 @@ struct Particle {
     int ndf = 0;
     double chi2 = missing, chi2Ndf = missing, pValue = missing;
     TOFResult tof{};
+    int pidDEdxPdg=0, pidCombinedPdg=0; // signed pre-fit hypotheses, 0 if unavailable
     void Bind(TTree& tree);
 };
 
@@ -81,5 +82,6 @@ void Plot(const std::vector<Primary>& rows, const std::string& stem, const std::
           double dEdxScale=tpc_p20::defaultDEdxScale, double tofSigmaPs=TOFMatcher::defaultSigmaPs);
 std::string Run(const std::string& tracked, const std::string& policy, double bz,
                 const std::string& output, bool ionMode=false,
-                double dEdxScale=tpc_p20::defaultDEdxScale, double tofSigmaPs=TOFMatcher::defaultSigmaPs);
+                double dEdxScale=tpc_p20::defaultDEdxScale, double tofSigmaPs=TOFMatcher::defaultSigmaPs,
+                bool pidIons=true);
 }

@@ -103,6 +103,38 @@ void Exercise(GenfitManager& manager, const TPCEvent& event, bool exact)
              <<start.momentum.Mag()<<" GeV/c\n";
 }
 
+void CheckTiming(const char* file,bool enabled)
+{
+    GenfitManager manager;
+    manager.Initialize(file,1.,"cluster",{},0,1.5,true,enabled,0.);
+    auto event=Example();
+    auto& t=event.tracks.front();
+    t.length=319.;
+    const double r=t.HelixRigidity(1.);
+    const auto& gas=TPCGeometryManager::P20;
+    const auto& triton=TPCParticleID::Lookup(1000010030);
+    const auto& helium=TPCParticleID::Lookup(1000020030);
+    // A signal just on the triton side of the boundary, with helium flight time.
+    const double a=triton.ExpectedLoss(r,gas), b=helium.ExpectedLoss(r,gas);
+    t.dEdx=100.*std::pow(a,.52)*std::pow(b,.48);
+    const double dca=std::atan2(-t.helix_cy,-t.helix_cx);
+    const double path=650.+(dca-t.phi0)*t.helix_r/std::cos(t.helix_dz);
+    const double time=path/299.792458*std::hypot(1.,helium.massGeV/(2.*r));
+    TTree tree("timing","TOF PID");
+    tree.SetDirectory(nullptr);
+    manager.Bind(tree);
+    manager.Process(event);
+    tree.Fill();
+    event.tofHits.push_back({0,4,t.PositionAt(650.),time});
+    manager.Process(event);
+    tree.Fill();
+    TTreeReader reader(&tree);
+    TTreeReaderValue<std::vector<int>> pid(reader,"genfitPidPdg"),used(reader,"genfitUsedTOF");
+    Check(reader.Next() && !used->at(0) && pid->at(0)==triton.absPdg,"Missing TOF fallback");
+    Check(reader.Next() && bool(used->at(0))==enabled &&
+          pid->at(0)==(enabled ? helium.absPdg : triton.absPdg),"Timing hypothesis selection");
+}
+
 void CheckIons(const char* file)
 {
     GenfitManager manager;
@@ -211,6 +243,8 @@ try {
     Geometry(name);
     const auto event=Example();
     CheckIons(name);
+    CheckTiming(name,true);
+    CheckTiming(name,false);
     CheckPIDAndRetry(name,1.);
     CheckPIDAndRetry(name,1.5);
     for (std::string model : {"cluster","constant","adaptive"}) {

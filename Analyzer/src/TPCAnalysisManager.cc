@@ -93,7 +93,8 @@ std::shared_ptr<GenfitManager> TPCAnalysisManager::OpenGenfit() const
 #ifdef LAMPS_HAS_GENFIT
     if (liveGenfit_) return liveGenfit_;
     auto manager=std::make_shared<GenfitManager>();
-    manager->Initialize(genfit.geometry,energyLoss.bz,genfit.covariance,fit,genfit.absPdg,genfit.retryScale,genfit.ions);
+    manager->Initialize(genfit.geometry,energyLoss.bz,genfit.covariance,fit,genfit.absPdg,genfit.retryScale,genfit.ions,
+                        genfit.useTOF,genfit.tofSigmaPs);
     return manager;
 #else
     throw std::runtime_error("GenFit requires the compiled Analyzer with LAMPS_WITH_GENFIT=ON");
@@ -184,6 +185,7 @@ void TPCAnalysisManager::Run(const std::string& input, const std::string& output
         TTree tree("tree","LAMPS TPC tracking");
         row.Bind(tree);
 #ifdef LAMPS_HAS_GENFIT
+        tpc_performance::TOFMatcher::HitReader tof(reader.reader,*data);
         if (genfitManager) genfitManager->Bind(tree);
 #endif
         tpc_io::TruthWriter truth(*data,reader,tree);
@@ -220,7 +222,10 @@ void TPCAnalysisManager::Run(const std::string& input, const std::string& output
             // Keep TGeo navigation on the initializing thread. Workers continue
             // reconstructing the next events while the correction runs.
 #ifdef LAMPS_HAS_GENFIT
-            if (genfitManager) genfitConverged+=genfitManager->Process(event);
+            if (genfitManager) {
+                if (genfit.useTOF && !genfit.absPdg) event.tofHits=tof.Read();
+                genfitConverged+=genfitManager->Process(event);
+            }
 #endif
             row.Set(event,fit);
             truth.Set(event);
@@ -263,7 +268,8 @@ void TPCAnalysisManager::Run(const std::string& input, const std::string& output
                << ' ' << fit.Metadata() << ' ' << (genfitManager ? "energyLoss=genfit" : energyLoss.Metadata());
         if (!genfit.geometry.empty()) {
             config<<std::setprecision(17)<<" genfitCovariance="<<genfit.covariance<<" genfitAbsPdg="<<genfit.absPdg
-                  <<" genfitIons="<<genfit.ions<<" genfitBz="<<energyLoss.bz<<" genfitReference=beamAxis genfitRetryScale="<<genfit.retryScale;
+                  <<" genfitIons="<<genfit.ions<<" genfitBz="<<energyLoss.bz<<" genfitReference=beamAxis genfitRetryScale="<<genfit.retryScale
+                  <<genfit.PIDMetadata();
             if (TNamed("genfitGeometry",fs::absolute(genfit.geometry).c_str()).Write()<=0)
                 throw std::runtime_error("Failed to write GenFit geometry reference");
         }

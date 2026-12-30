@@ -147,6 +147,7 @@ try {
         std::cout<<"GenFit geometry="<<params.genfit.geometry<<"  covariance="<<params.genfit.covariance
                  <<"  PID="<<(params.genfit.absPdg ? std::to_string(params.genfit.absPdg) :
                               params.genfit.ions ? "dE/dx (pions, protons, ions)" : "dE/dx (pions, protons)")
+                 <<(params.genfit.useTOF && !params.genfit.absPdg ? " + TOF when matched" : "")
                  <<"  reference=beamAxis  retryScale="<<params.genfit.retryScale<<'\n';
 #else
         throw std::runtime_error("Rebuild Analyzer with -DLAMPS_WITH_GENFIT=ON");

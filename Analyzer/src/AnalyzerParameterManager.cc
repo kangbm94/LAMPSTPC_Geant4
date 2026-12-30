@@ -61,6 +61,7 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     if (p.energyLoss=="genfit" && p.genfit.geometry.empty())
         throw std::runtime_error("GenFit requires TRACKING.GenfitGeometry pointing to a TGeo file");
     if (tracking.Has("GenfitCovariance")) p.genfit.covariance=tracking.Get("GenfitCovariance").text;
+    if (tracking.Has("GenfitUseTOF")) p.genfit.useTOF=flag("GenfitUseTOF");
     if (tracking.Has("GenfitIons")) p.genfit.ions=flag("GenfitIons");
     if (tracking.Has("GenfitAbsPdg")) p.genfit.absPdg=tracking.Get("GenfitAbsPdg");
     if (tracking.Has("GenfitRetryScale")) p.genfit.retryScale=number("TRACKING","GenfitRetryScale");
@@ -82,6 +83,7 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     p.policy = get("PERFORMANCE","Policy").text;
     if (files.Section("PERFORMANCE").Has("TOFSigmaPs"))
         p.tofSigmaPs=number("PERFORMANCE","TOFSigmaPs",true);
+    p.genfit.tofSigmaPs=p.tofSigmaPs;
     if (files.Section("PERFORMANCE").Has("Mode"))
         p.performanceMode=get("PERFORMANCE","Mode").text;
     if (p.performanceMode!="elementary" && p.performanceMode!="ion")

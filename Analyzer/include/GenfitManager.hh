@@ -24,7 +24,8 @@ public:
 
     void Initialize(const std::filesystem::path& geometry, double bzTesla,
                     const std::string& covariance = "cluster", TPCFitOptions fit = {},
-                    int absPdg = 0, double retryScale = 1.5, bool ions = true);
+                    int absPdg = 0, double retryScale = 1.5, bool ions = true,
+                    bool useTOF = true, double tofSigmaPs = 300.);
     LAMPSGenfitHit MakeHit(const TPCHitCluster& cluster, int index,
                            const TPCHelixTrack& seed) const;
     LAMPSGenfitTrack MakeTrack(const TPCHelixTrack& seed,
@@ -40,7 +41,9 @@ private:
     TPCFitOptions fit_;
     LAMPSGenfitTrack BuildTrack(const TPCHelixTrack&, const std::vector<TPCHitCluster>&,
                                 const TPCParticleID&, double scale) const;
-    bool ions_ = true;
+    bool ions_ = true, useTOF_ = true;
+    double tofSigmaPs_ = 300.;
+    std::vector<int> usedTOF_, pidPdg_;
     int absPdg_ = 0;
     double retryScale_ = 1.5;
     double bz_ = 0.;

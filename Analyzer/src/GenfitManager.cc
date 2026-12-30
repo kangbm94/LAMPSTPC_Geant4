@@ -27,7 +27,7 @@ GenfitManager::~GenfitManager()
 
 void GenfitManager::Initialize(const std::filesystem::path& file, double bz,
                                const std::string& covariance, TPCFitOptions fit, int absPdg,
-                               double retryScale, bool ions)
+                               double retryScale, bool ions, bool useTOF, double tofSigmaPs)
 {
     if (geometry_ || gGeoManager || genfit::FieldManager::getInstance()->isInitialized() ||
         genfit::MaterialEffects::getInstance()->isInitialized())
@@ -39,6 +39,10 @@ void GenfitManager::Initialize(const std::filesystem::path& file, double bz,
         throw std::invalid_argument("Invalid GenFit field or resolution");
     if (!std::isfinite(fit.dEdxScale) || fit.dEdxScale<=0.)
         throw std::invalid_argument("DEdxScale must be finite and positive");
+    if (!(tofSigmaPs>=0.) || !std::isfinite(tofSigmaPs))
+        throw std::invalid_argument("Expected a nonnegative finite TOF resolution");
+    useTOF_=useTOF;
+    tofSigmaPs_=tofSigmaPs;
     if (absPdg) TPCParticleID::Lookup(absPdg);
     if (!std::isfinite(retryScale) || retryScale<1.)
         throw std::invalid_argument("GenfitRetryScale must be finite and at least 1");
@@ -127,6 +131,8 @@ void GenfitManager::Bind(TTree& tree)
     tree.Branch("genfitInitialStatus",&initialStatus_);
     tree.Branch("genfitSeedScale",&seedScale_);
     tree.Branch("genfitFirstP",&firstP_);
+    tree.Branch("genfitUsedTOF",&usedTOF_);
+    tree.Branch("genfitPidPdg",&pidPdg_);
     tree.Branch("genfitPdg",&pdg_);
     tree.Branch("genfitCharge",&charge_);
     tree.Branch("genfitTrialOffset",&trialOffsets_);
@@ -149,6 +155,11 @@ std::size_t GenfitManager::Process(TPCEvent& event)
 {
     if (!field_) throw std::logic_error("Initialize GenfitManager first");
     const auto n=event.tracks.size();
+    usedTOF_.assign(n,0);
+    pidPdg_.assign(n,0);
+    std::vector<tpc_performance::TOFResult> matches;
+    if (useTOF_ && !absPdg_ && !event.tofHits.empty())
+        matches=tpc_performance::TOFMatcher::Match(event.tracks,event.tofHits,event.eventID,tofSigmaPs_);
     status_.assign(n,0);
     pdg_.assign(n,0);
     initialStatus_.assign(n,0);
@@ -175,7 +186,13 @@ std::size_t GenfitManager::Process(TPCEvent& event)
         if (!seed.fitted) continue;
         const int sign=seed.ChargeSign(bz_);
         const double rigidity=seed.HelixRigidity(bz_);
-        const auto hypotheses=TPCParticleID::Candidates(seed.dEdx,rigidity,sign,absPdg_,ions_,fit_.dEdxScale);
+        TPCPIDTiming tof;
+        if (!matches.empty() && seed.dEdx>0. && std::isfinite(seed.dEdx)) {
+            tof={matches[i].path,matches[i].time,tofSigmaPs_};
+            usedTOF_[i]=tof.Valid();
+        }
+        const auto hypotheses=TPCParticleID::Candidates(seed.dEdx,rigidity,sign,absPdg_,ions_,fit_.dEdxScale,tof);
+        pidPdg_[i]=sign*hypotheses.front().absPdg;
         Trial best;
         for (const auto& h:hypotheses) {
             Trial trial;
@@ -206,10 +223,7 @@ std::size_t GenfitManager::Process(TPCEvent& event)
             if (trial.status==1) {
                 // Compare the same hits and the original rigidity for every hypothesis.
                 // This ranking is a heuristic, not a calibrated fit probability.
-                double residual=0.;
-                if (seed.dEdx>0. && std::isfinite(seed.dEdx))
-                    residual=h.Distance(seed.dEdx,rigidity,TPCGeometryManager::P20,fit_.dEdxScale)/TPCParticleID::logWidth;
-                trial.score=reduced+residual*residual;
+                trial.score=reduced+h.Score(seed.dEdx,rigidity,fit_.dEdxScale,tof);
             }
             trialPdg_.push_back(trial.pdg);
             trialStatus_.push_back(trial.status);

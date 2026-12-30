@@ -54,9 +54,11 @@ The `tracking` metadata records the switches. The `refit` object stores the pass
 
 With `TRACKING.GenfitAbsPdg=0` and `TRACKING.GenfitIons=true`, positive tracks can be π⁺, p, d, t, ³He, ⁴He, ⁶Li or ⁷Li. Negative tracks retain the pion and antiproton hypotheses. The sign follows the measured curvature and field. No MC labels enter the choice. Missing or invalid dE/dx falls back to a pion.
 
-The helix measures rigidity R = p/|Z|. Each hypothesis seeds the fit at total momentum |Z|R and predicts the measured loss as `TRACKING.DEdxScale` × Z² times the P20 unit-charge Bethe–Bloch mean at that momentum and mass. The low-speed approximation clamps p/m to at least 0.1 for this PID estimate only. The 0.58 response and the log-width of 0.20 are provisional, especially for slow ions.
+The helix measures rigidity R = p/|Z|. Each hypothesis seeds GenFit at momentum |Z|R. The [calibrated dE/dx curves](#specific-energy-loss) predict the truncated signal at R. Its score is `[ln(measured / expected) / 0.11]²`. The width approximates the core of the log residuals.
 
-The tracker ranks bands by the absolute natural log of measured over predicted dE/dx. It fits each hypothesis within 0.20 of the smallest distance. If either d or ⁴He qualifies, or the measurement lies between their bands, it fits both. The lowest score among successful fits wins. The score is χ²/ndf plus the squared log-distance divided by 0.20². Ties retain the closer band. This score ranks hypotheses and has no p-value interpretation.
+With `TRACKING.GenfitUseTOF=true` (default), a [geometric TOF match](#time-of-flight-separation) adds timing information before the first fit. For mass m, let u = m/(|Z|R) and predict t = (L/c)√(1 + u²). Combine the configured time resolution with a provisional 4% relative rigidity uncertainty in quadrature, using 0.04 t u²/(1 + u²) for the latter's time contribution. The timing penalty is `4 ln(1 + pull²/4)`, where pull is the observed minus expected time divided by this combined uncertainty. Its slow growth limits the effect of mismatched hits. The score ranks hypotheses and has no p-value interpretation.
+
+For positive tracks with ion hypotheses enabled, GenFit tests candidates within four score units of the minimum. If d or ⁴He qualifies, or the signal lies between their bands, both are tried. With only unit-charge hypotheses, GenFit tries the best PID choice. The successful trial minimizing PID score plus χ²/ndf wins. With missing timing, GenFit uses calibrated dE/dx alone and the combined PID stays unavailable. Use `--set TRACKING.GenfitUseTOF=false` to disable timing, for example for displaced vertices.
 
 Set `TRACKING.GenfitIons=false` for the original pion/proton selection. A nonzero `GenfitAbsPdg` forces one species regardless of that switch. For example, use `--set TRACKING.GenfitAbsPdg=1000020040` for ⁴He. The full list is in [tracking.param](param/tracking.param). The separate P20 Kalman filter still assumes unit charge.
 
@@ -67,6 +69,7 @@ A failed proton, antiproton or ion fit gets one fresh attempt with the same hits
 | Track branch | Meaning |
 |---|---|
 | `genfitPdg`, `genfitCharge` | Selected signed PDG code and charge in units of e |
+| `genfitPidPdg`, `genfitUsedTOF` | First hypothesis before fitting and whether its score used timing |
 | `genfitTrialOffset` | Track i uses trial entries from offset[i] up to, excluding, offset[i+1] |
 | `genfitTrialPdg`, `genfitTrialStatus`, `genfitTrialSeedScale` | Each tested species, final status and seed factor |
 | `genfitTrialChi2Ndf`, `genfitTrialScore` | Reduced χ² and ranking score. A failed trial has a NaN score |
@@ -333,7 +336,7 @@ Elementary mode plots measured dE/dx against fitted and generated momentum. Ion 
 
 Mixed pion and proton samples have separate panels for these species. Ion mode also produces `figs/<stem>_dedx_ions.png` with one panel each for d, t, ³He, ⁴He, ⁶Li and ⁷Li. Generated PDG codes group the tracks. All six panels share the same color scale for tracks per bin.
 
-Lines show the [Bethe–Bloch mean energy loss](https://pdg.lbl.gov/2023/reviews/rpp2022-rev-passage-particles-matter.pdf#page=4) in P20 for π±, K±, protons and, in ion mode, all six ions. At rigidity R, the curve for a fully stripped ion of charge Z uses the unit-charge mean at momentum ZR and the ion mass, multiplied by Z². Each curve starts at βγ = 0.1. The reference curves use the same multiplicative response as PID. The physical energy loss in the transport model remains unscaled.
+Each calibrated curve multiplies the unit-charge P20 Bethe–Bloch mean at momentum |Z|R by Z² and by a species-dependent response at rigidity R. The mean uses a lower limit of 0.1 on p/m. The pion curve covers both signs. The kaon line is an uncalibrated reference only. Physical energy loss in transport remains unchanged. PID evaluates the curves at the initial helix rigidity. The plots retain the fitted and generated momentum axes, so backward energy corrections can shift low-momentum bands relative to these curves.
 
 The `primaries.dEdx` branch copies `trackdEdx` from the selected reconstructed track in eV/mm and is NaN for misses. The plots multiply that value by 0.01 to obtain keV/cm and use logarithmically spaced bins.
 
@@ -341,11 +344,22 @@ The tracker estimates the path through each sensitive pad layer as `Lᵢ = padLe
 
 Sort the N usable clusters by increasing `Eᵢ/Lᵢ`. Keep the first `max(1, floor(0.8 N))` and calculate `trackdEdx = Σ Eᵢ / Σ Lᵢ` over that same subset. A track without usable samples returns zero. The seed, fitted track and refitted track each use their own helix. No truth or TOF measurements enter this calculation.
 
-New tracking files carry `dEdx=truncated80LayerPath` in the `tracking` metadata. Rerun tracking to update existing PID results. Running `TPCPerformance` alone reads the stored values. The response factor is independent of the fraction of clusters kept.
+The calibration uses the even event IDs from `mixed_tracked.root` and `ions_tracked.root` with the `dEdx=truncated80LayerPath` estimator. Select one fitted track per primary by cluster voting, then require at least 20 clusters and 95% cluster purity. MC identities group the training examples. Each bin stores the median ratio of measured to predicted loss at the median **helix** rigidity. Use bins 0.05 GeV/c wide below 0.3 GeV/c and 0.1 GeV/c above, keeping bins with at least 75 examples. Interpolate linearly between response values and hold each endpoint factor constant beyond its calibrated range. The extrapolated tails are less reliable. Reserve odd event IDs for validation.
 
-Set `DEdxScale` in `param/tracking.param` or use `--set TRACKING.DEdxScale=0.58`. The factor multiplies the expected signal for every species, leaving `trackdEdx` unchanged. The provisional 0.58 is the geometric mean of two band ratios (0.514 and 0.654) from the mixed sample. The estimate used fitted tracks with at least 25 clusters and helix rigidity 0.45–0.55 GeV/c. The lower and upper measured bands were compared to pion and proton predictions without reading generated identities. This single scale is a compromise and has not been calibrated for slow ions.
+To reproduce the table, run the following commands from `Analyzer/`. The macro reads the two tracked files and writes a separate table for review.
 
-Use the same setting for tracking and performance. `TPCPerformance` saves its chosen `dEdxScale` as a ROOT parameter and uses it for the reference lines and binary PID study. Its `tracking` metadata retains the reconstruction settings. Changing the plot setting alone cannot change stored GenFit assignments.
+```sh
+root -l -b -q 'exe/src/CalibrateDEdx.C()'
+diff -u include/TPCDEdxBands.inc TPCDEdxBands.inc
+```
+
+After adopting a new table in `include/TPCDEdxBands.inc`, rebuild with `cmake --build build -j`. The nominal `TRACKING.DEdxScale=0.58` uses the calibrated curves directly. Other values multiply all predictions by `DEdxScale / 0.58`. The measured `trackdEdx` stays unchanged.
+
+### Combined PID
+
+`TPCPerformance` recomputes two automatic pre-fit decisions from the tracked file. The `tracks` and `primaries` trees store `pidDEdxPdg` and `pidCombinedPdg` as signed PDG codes. Zero means unavailable. Combined PID requires both dE/dx and TOF. The study uses `GenfitIons` to choose the hypothesis set and compares both estimators even when timing was disabled during tracking. The `*_pid_combined.png` matrices compare the same matched tracks, normalized by generated species. `pidDEdxMatched` and `pidCombinedMatched` store counts and `pidCombinedFailed` counts missing decisions by species. These plots include all events. For an independent comparison on the calibration samples select `eventID%2==1 && pidCombinedPdg!=0`.
+
+Running `TPCPerformance` preserves the original GenFit assignments. The `*_ion_pid.png` panel describes those stored fits. Run `TPCTrack` with a fresh output name to apply the new criteria during fitting. The `tracking` metadata records the PID calibration, timing switch and resolution.
 
 ### Proton–pion PID separation
 
@@ -366,7 +380,7 @@ The performance ROOT file also stores `pidSeparationCanvas`, the two band graphs
 
 #### Proton efficiency and pion misidentification
 
-The lower panels evaluate the two-species dE/dx rule using **helix rigidity before energy-loss correction**. This avoids feeding the mass-dependent refit back into PID. The rule compares the measured loss to the scaled P20 expectation for each mass. The score is the absolute log-distance for the pion minus that for the proton. Positive scores select protons. The study evaluates this rule even for files reconstructed with a fixed mass.
+The lower panels evaluate the two-species dE/dx rule using **helix rigidity before energy-loss correction**. This avoids feeding the mass-dependent refit back into PID. The rule compares the measured loss to the calibrated P20 expectation for each mass. The score is the absolute log-distance for the pion minus that for the proton. Positive scores select protons. The study evaluates this rule even for files reconstructed with a fixed mass.
 
 - The lower left shows the fraction selected as protons among matched protons (`pidProtonEfficiency`) and among matched charged pions (`pidPionMisID`). Both ROOT objects are `TEfficiency` fractions. The plot shows percentages with 68% Wilson intervals for bins with at least ten valid tracks of that species.
 - The lower right scans the score threshold. The `pidROC` graph gives proton efficiency versus pion misidentification in percent. Equal scores enter together. The marker `pidDefaultPoint` uses the strict threshold of zero. The scan includes momentum overflow and requires ten valid matches per species overall.
@@ -390,7 +404,7 @@ With β = L/(ct), the analyzer calculates m² = pFit²(1/β² − 1). The curvat
 
 The `tracks` and `primaries` trees store `tofStatus`, `tofHitIndex`, `tofDetector` (0 barrel, 1 forward), `tofSegment`, `tofResidual` and `tofPath` in mm, `tofTime` in ns, `tofBeta`, `tofPOverQ`, `tofMass2` and `tofMass2OverQ2`. A missing or unusable measurement gives `tofStatus=0` and NaN mass values. There is no dE/dx fallback.
 
-The match efficiency counts one selected TPC track per reconstructed primary. Failures stay in its denominator. Only valid matches enter the mass plots and separation power. The latter compares the medians of m²/q² divided by the average σ₆₈ in each 0.1 GeV/c bin of p/|q|. Each species needs at least ten matches per bin. MC labels group the species for this comparison. The TOF study leaves tracking and GenFit PID unchanged.
+The match efficiency counts one selected TPC track per reconstructed primary. Failures stay in its denominator. Only valid matches enter the mass plots and separation power. The latter compares the medians of m²/q² divided by the average σ₆₈ in each 0.1 GeV/c bin of p/|q|. Each species needs at least ten matches per bin. MC labels group the species for this comparison. The same hit matching and time smearing are available to GenFit at reconstruction time.
 
 ### Generator distributions
 

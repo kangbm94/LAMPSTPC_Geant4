@@ -32,7 +32,7 @@ bin/TPCPerformance out/TPCTrack/mixed_tracked.root
 - Programs read [param/default.conf](param/default.conf). Use `-c FILE` for another configuration or `--set SECTION.Key=value` for one run. Match `FIELD.Bz` to the simulation.
 - Find results in `out/<program>/` and plots and tables in `out/<program>/figs/`. Use `-o NAME.root` for a fresh output filename or `-o NAME.png` to save a display snapshot.
 
-GenFit automatically tests light-ion hypotheses on positive tracks. For the ion sample, run `bin/TPCTrack ../build/Out/mixed_ions.root` and then `bin/TPCPerformance out/TPCTrack/mixed_ions_tracked.root --mode ion`. The default `elementary` mode omits ion curves. [Ion mode](ROOT.md#performance-modes) adds ion bands and separate efficiency and momentum resolution plots for each generated species. See [GenFit PID and stored trials](ROOT.md#genfit-momentum-at-the-beam-axis) for the d/⁴He comparison and fixed-PDG settings.
+GenFit combines calibrated dE/dx with available TOF measurements and tests light-ion hypotheses on positive tracks. Use `--set TRACKING.GenfitUseTOF=false` for dE/dx alone. For the ion sample, run `bin/TPCTrack ../build/Out/mixed_ions.root` and then `bin/TPCPerformance out/TPCTrack/mixed_ions_tracked.root --mode ion`. The default `elementary` mode omits ion curves. [Ion mode](ROOT.md#performance-modes) adds ion bands and separate efficiency and momentum resolution plots for each generated species. See [GenFit PID and stored trials](ROOT.md#genfit-momentum-at-the-beam-axis) for the d/⁴He comparison and fixed-PDG settings.
 
 ## Programs
 
@@ -43,7 +43,7 @@ GenFit automatically tests light-ion hypotheses on positive tracks. For the ion 
 | `HitDisplay` | Compare raw and smeared Geant4 hits. Use `--track` with a Geant4 ID. |
 | `ClusterDisplay` | Inspect pad hits and Z separations. Click **Charge** to see [proton pad charge sharing](ROOT.md#pad-charge-sharing). |
 | `PadLookup` | Explore the pad plane without an input file. |
-| `TPCPerformance` | Measure efficiency, momentum resolution, purity, [dE/dx separation](ROOT.md#protonpion-pid-separation) and [TOF separation](ROOT.md#time-of-flight-separation) from tracked MC events. |
+| `TPCPerformance` | Measure efficiency, momentum resolution, purity, [dE/dx separation](ROOT.md#protonpion-pid-separation) [TOF separation](ROOT.md#time-of-flight-separation) and [combined PID](ROOT.md#combined-pid) from tracked MC events. |
 | `TPCPositionResolution` | Estimate cluster resolution from tracks and an optional refit. |
 | `CheckTPCDiffusion` | Check electron diffusion in the Geant4 file. |
 | `PropagateTPC` | Find clusters near a fitted track selected by `--entry` and `--track`. |

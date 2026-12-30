@@ -87,14 +87,15 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     for (std::string token; metadata>>token;) {
         const auto key=token.substr(0,token.find('='));
         if (key=="minClusters") pass.minClusters=std::stoi(token.substr(token.find('=')+1));
-        if (usesGenfit && (key=="genfitIons" || key=="genfitAbsPdg" || key=="genfitRetryScale" || key=="genfitReference"))
+        if (usesGenfit && (key=="genfitIons" || key=="genfitAbsPdg" || key=="genfitRetryScale" || key=="genfitReference" ||
+                           key=="pidCalibration" || key=="genfitUseTOF" || key=="tofSigmaPs"))
             continue;
         if (key!="propagationSearch" && key!="badClusterRemoval" && key!="maxClusterPull" && key!="dEdx" && key!="dEdxScale")
             settings<<token<<' ';
     }
     if (usesGenfit)
         settings<<std::setprecision(17)<<"genfitAbsPdg="<<genfit.absPdg<<" genfitReference=beamAxis "
-                <<"genfitIons="<<genfit.ions<<" genfitRetryScale="<<genfit.retryScale<<' ';
+                <<"genfitIons="<<genfit.ions<<" genfitRetryScale="<<genfit.retryScale<<genfit.PIDMetadata()<<' ';
     settings<<TPCHelixTrack::dEdxMetadata<<" dEdxScale="<<std::setprecision(17)<<dEdxScale<<' '<<pass.Metadata();
     const auto energyLoss=TPCKalmanFilter::FromMetadata(config->GetTitle());
     // Retain the input field, covariance and correction mode. Use current PID and retry settings.
@@ -112,7 +113,8 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
             if (key=="genfitBz") bz=std::stod(value);
         }
         genfitManager=std::make_unique<GenfitManager>();
-        genfitManager->Initialize(genfit.geometry,bz,covariance,pass.fit,genfit.absPdg,genfit.retryScale,genfit.ions);
+        genfitManager->Initialize(genfit.geometry,bz,covariance,pass.fit,genfit.absPdg,genfit.retryScale,genfit.ions,
+                                  genfit.useTOF,genfit.tofSigmaPs);
     }
 #else
     if (usesGenfit) return "Use RefitTPC compiled with LAMPS_WITH_GENFIT=ON";
@@ -129,6 +131,7 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     TTree tree("tree","LAMPS TPC tracking after propagation and refit");
     row.Bind(tree);
 #ifdef LAMPS_HAS_GENFIT
+    tpc_performance::TOFMatcher::HitReader tof(pads.reader,*data);
     if (genfitManager) genfitManager->Bind(tree);
 #endif
     tpc_io::TruthWriter truth(*data,pads,tree);
@@ -143,7 +146,10 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
         event.Associate();
         if (energyLoss.enabled) energyLoss.Run(event.clusters,event.tracks,pass.fit);
 #ifdef LAMPS_HAS_GENFIT
-        if (genfitManager) genfitManager->Process(event);
+        if (genfitManager) {
+            if (genfit.useTOF && !genfit.absPdg) event.tofHits=tof.Read();
+            genfitManager->Process(event);
+        }
 #endif
         row.Set(event,pass.fit);
         truth.Set(event);

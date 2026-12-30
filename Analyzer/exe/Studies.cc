@@ -24,7 +24,7 @@ void TPCPerformance(const Run& r)
 {
     const auto stem=std::filesystem::path(r.output).replace_extension().string();
     const auto error=tpc_performance::Run(r.input,r.params.policy,r.params.bz,stem,r.params.performanceMode=="ion",
-                                         r.params.fit.dEdxScale,r.params.tofSigmaPs);
+                                         r.params.fit.dEdxScale,r.params.tofSigmaPs,r.params.genfit.ions);
     if (!error.empty()) throw std::runtime_error(error);
 }
 

@@ -414,7 +414,7 @@ void ComparePValue(const std::vector<Primary>& rows, const std::string& stem,
 }
 
 TGraph LossCurve(const char* key, const char* label, double mass, int color, int style,
-                 double limit, int z, const char* xLabel, double scale)
+                 double limit, int z, const char* xLabel, double scale, const TPCParticleID* h=nullptr)
 {
     TGraph curve;
     curve.SetName(key);
@@ -424,10 +424,11 @@ TGraph LossCurve(const char* key, const char* label, double mass, int color, int
     curve.SetLineWidth(2);
     // At rigidity R, a fully stripped ion has momentum Z*R. Scale the unit-charge
     // stopping power by Z^2 and keep the same beta*gamma range as for protons.
-    const double start=.1*mass/z, end=std::min(limit,1000.*mass/z);
+    const double start=h ? .05 : .1*mass/z, end=std::min(limit,1000.*mass/z);
     for (int i=0;i<=500;++i) {
         const double r=start*std::pow(end/start,i/500.);
-        curve.SetPoint(i,r,scale*z*z*tpc_p20::MeanLoss(z*r,mass));
+        curve.SetPoint(i,r,h ? h->ExpectedLoss(r,TPCGeometryManager::P20,scale) :
+                                scale*z*z*tpc_p20::MeanLoss(z*r,mass));
     }
     curve.Write();
     return curve;
@@ -618,7 +619,7 @@ void PlotPid(PidBand& pion, PidBand& proton, const std::vector<Primary>& rows,
     }
 
     auto* c=Canvas("pidSeparationCanvas","TPC proton / pion PID separation"+subtitle,
-        Form("Separation = center distance / average width   |   PID uses helix rigidity and %.4g #times Bethe-Bloch   |   Matched primaries",scale));
+        Form("Separation = center distance / average width   |   PID uses helix rigidity and calibrated curves (setting %.4g)   |   Matched primaries",scale));
     auto panel=[&](int index, const char* title, TGraphAsymmErrors& first, TGraphAsymmErrors& second,
                    const char* firstLabel, const char* secondLabel, double low, double high) {
         TH1D frame(Form("pidFrame%d",index),title,bins.GetNbinsX(),0.,bins.GetXaxis()->GetXmax());
@@ -713,6 +714,68 @@ void IonPID(const std::vector<Primary>& rows,const std::string& stem)
         number.DrawLatex(i-.5,j-.5,Form("%.0f",count));
     }
     Save(c,"ionPidCanvas",stem+"_ion_pid.png");
+}
+
+// Compare the two decisions on exactly the same tracks. Keep missing TOF
+// separate so that the matched-only accuracy cannot hide a loss of coverage.
+void CombinedPID(const std::vector<Primary>& rows,const std::string& stem,bool ionMode)
+{
+    const int n=ionMode ? int(std::size(speciesList)) : 3;
+    auto index=[&](int pdg) {
+        for (int i=0;i<n;++i) if (speciesList[i].pdg==pdg) return i;
+        return n;
+    };
+    TH2D loss("pidDEdxMatched","Calibrated dE/dx;Selected;Generated",n+1,0,n+1,n,0,n);
+    TH2D joint("pidCombinedMatched","Calibrated dE/dx + TOF;Selected;Generated",n+1,0,n+1,n,0,n);
+    TH1D failed("pidCombinedFailed","Missing joint PID;Generated;Tracks",n,0,n);
+    for (int i=0;i<n;++i) {
+        failed.GetXaxis()->SetBinLabel(i+1,speciesList[i].label);
+        for (auto* h:{&loss,&joint}) {
+            h->GetXaxis()->SetBinLabel(i+1,speciesList[i].label);
+            h->GetYaxis()->SetBinLabel(i+1,speciesList[i].label);
+        }
+    }
+    int a=0,b=0;
+    for (const auto& r:rows) {
+        const int i=index(r.pdg);
+        if (r.recoIndex<0 || i==n) continue;
+        if (!r.pidCombinedPdg) { failed.Fill(i+.5); continue; }
+        loss.Fill(index(r.pidDEdxPdg)+.5,i+.5);
+        joint.Fill(index(r.pidCombinedPdg)+.5,i+.5);
+        a+=r.pidDEdxPdg==r.pdg;
+        b+=r.pidCombinedPdg==r.pdg;
+    }
+    failed.Write();
+    const double count=joint.GetEntries();
+    auto* c=Canvas("combinedPidCanvas","PID before GenFit   |   Percentage by generated species",
+        Form("%.0f joint decisions   |   %.0f unavailable   |   Correct on the same tracks:  dE/dx %.2f%%   /   dE/dx + TOF %.2f%%",
+             count,failed.GetEntries(),count ? 100.*a/count : 0.,count ? 100.*b/count : 0.),1);
+    int panel=0;
+    for (auto* h:{&loss,&joint}) {
+        h->GetXaxis()->SetBinLabel(n+1,"Other");
+        h->Write();
+        for (int y=1;y<=n;++y) {
+            const double total=h->Integral(1,n+1,y,y);
+            if (total>0.) for (int x=1;x<=n+1;++x)
+                h->SetBinContent(x,y,100.*h->GetBinContent(x,y)/total);
+        }
+        h->SetMinimum(0.);
+        h->SetMaximum(100.);
+        h->GetXaxis()->LabelsOption("h");
+        auto* pad=Panel(c,++panel,*h,true);
+        pad->SetBottomMargin(.20);
+        TLatex label;
+        label.SetTextAlign(22);
+        label.SetTextSize(.037);
+        for (int y=1;y<=n;++y) for (int x=1;x<=n+1;++x) {
+            const double pct=h->GetBinContent(x,y);
+            if (pct<.05) continue;
+            label.SetTextColor(pct<45. ? kWhite : kBlack);
+            label.DrawLatex(x-.5,y-.5,Form("%.1f",pct));
+        }
+        if (!count) Text(.24,.49,"No joint PID measurements",.048);
+    }
+    Save(c,"combinedPidCanvas",stem+"_pid_combined.png");
 }
 
 void PlotTOF(const std::vector<Primary>& rows, const std::string& stem,
@@ -861,7 +924,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& generated, const s
         hist.emplace_back(name.c_str(),Form("%s;%s;dE/dx (keV/cm)",b.title,pidAxis.label),
                           120,0.,limit,bins,edges);
         curves.push_back(LossCurve(Form("dEdxBetheBloch%s",b.key),b.label,species.massGeV,
-                                   b.color,b.style,limit,species.z,xLabel,scale));
+                                   b.color,b.style,limit,species.z,xLabel,scale,&species));
     }
     const auto kaon=LossCurve("dEdxBetheBlochKaon","K^{#pm}",.493677,kMagenta+2,7,limit,1,xLabel,scale);
     int overflow=0;
@@ -902,7 +965,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& generated, const s
         };
         if (combined) {
             overlay(curves[0],bands[0].label);
-            overlay(kaon,"K^{#pm}");
+            overlay(kaon,"K^{#pm}*");
             for (size_t j=1;j<n;++j) overlay(curves[j],bands[j].label);
         } else overlay(curves[species],bands[species].label);
         legend->Draw();
@@ -910,7 +973,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& generated, const s
     };
 
     const bool mixed=hist[0].GetEntries()>0 && hist[1].GetEntries()>0;
-    const std::string details=Form("%.0f matches   |   Tracks per bin   |   %.4g #times P20 Bethe-Bloch   |   %d fits above %s = %.3g GeV/c",
+    const std::string details=Form("%.0f matches   |   * K reference only   |   Calibrated P20 curves (setting %.4g)   |   %d fits above %s = %.3g GeV/c",
                                    fit.GetEntries(),scale,overflow,ions ? "p/|q|" : "p",limit);
     auto* canvas=Canvas("dEdxCanvas","TPC specific energy loss"+subtitle,details,mixed ? 2 : 1);
     draw(canvas,1,fit);
@@ -922,7 +985,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& generated, const s
     Save(canvas,"dEdxCanvas",stem+"_dedx.png");
     if (ions) {
         auto* ionCanvas=Canvas("ionDedxCanvas","TPC specific energy loss   |   Light ions",
-            Form("Grouped by generated species   |   Fitted rigidity uses reconstructed charge   |   %.4g #times P20 Bethe-Bloch",scale),3);
+            Form("Grouped by generated species   |   Fitted rigidity uses reconstructed charge   |   Calibrated P20 curves (setting %.4g)",scale),3);
         double commonMax=2.;
         for (size_t j=2;j<n;++j) commonMax=std::max(commonMax,hist[j].GetMaximum());
         for (size_t j=2;j<n;++j) {
@@ -1221,6 +1284,7 @@ void Plot(const std::vector<Primary>& rows, const std::string& stem, const std::
             rigidityMax=std::max(rigidityMax,std::ceil(10.*row.pGen/std::abs(row.charge))/10.);
     }
     PlotTOF(rows,stem,ionMode,tofSigmaPs,rigidityMax);
+    CombinedPID(rows,stem,ionMode);
     if (!ionMode) {
         EnergyLoss(rows,axes[2],subtitle,stem,false,dEdxScale);
         return;

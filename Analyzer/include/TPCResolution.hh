@@ -12,7 +12,7 @@ struct TPCFitOptions {
     double resolution = 1.; // common scale in adaptive mode, mm in constant mode
     bool adaptive = true;
     double readoutZ = -600.; // mm
-    double dEdxScale = tpc_p20::defaultDEdxScale; // expected signal / P20 mean, for PID only
+    double dEdxScale = tpc_p20::defaultDEdxScale; // relative tuning of the calibrated PID curves
 
     static TPCFitOptions FromMetadata(const std::string& metadata);
     std::string Metadata() const;
