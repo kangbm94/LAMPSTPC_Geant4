@@ -1,5 +1,6 @@
 #include "../../include/LAMPSPadGeometry.hh"
 #include "../include/TPCP20.hh"
+#include "../include/TPCParticleID.hh"
 #include "../include/TPCPerformance.hh"
 #include "TCanvas.h"
 #include "TEfficiency.h"
@@ -445,7 +446,98 @@ std::pair<double,double> PidSeparation(const Reals& pion, const Reals& proton)
             width>0. ? std::abs(Quantile(pion,.5)-Quantile(proton,.5))/width : missing};
 }
 
-void PlotPid(PidBand& pion, PidBand& proton, const std::string& subtitle, const std::string& stem)
+// Evaluate the same two mass hypotheses as the tracker before momentum correction.
+// MC labels determine only the two denominators, never the score.
+void PidRates(TCanvas* c, const std::vector<Primary>& rows, const Axis& axis)
+{
+    TEfficiency protons("pidProtonEfficiency",";Helix p (GeV/c);Proton efficiency",axis.bins,axis.low,axis.high);
+    TEfficiency pions("pidPionMisID",";Helix p (GeV/c);Pion misidentification",axis.bins,axis.low,axis.high);
+    Reals p, pi;
+    for (const auto& row:rows) {
+        if (row.recoIndex<0 || (row.pdg!=2212 && std::abs(row.pdg)!=211)) continue;
+        const double score=TPCParticleID::ProtonScore(row.dEdx,row.pHelix,TPCGeometryManager::P20);
+        if (!std::isfinite(score)) continue;
+        const bool proton=row.pdg==2212;
+        (proton ? p : pi).push_back(score);
+        (proton ? protons : pions).Fill(score>0.,axis.X(row.pHelix));
+    }
+
+    TH1D rates("pidRates","Default PID;Helix p (GeV/c);Selected as proton (%)",axis.bins,axis.low,axis.high);
+    rates.SetMinimum(0.);
+    rates.SetMaximum(105.);
+    auto* pad=Panel(c,3,rates);
+    auto* legend=new TLegend(.38,.885,.95,.98);
+    legend->SetBit(TObject::kCanDelete);
+    legend->SetBorderSize(0);
+    legend->SetFillStyle(0);
+    legend->SetNColumns(2);
+    legend->SetTextSize(.039);
+    auto draw=[&](TEfficiency& e, const char* label, int color, int marker) {
+        e.SetStatisticOption(TEfficiency::kFWilson);
+        e.Write();
+        TGraphAsymmErrors points;
+        for (int i=1;i<=axis.bins;++i) {
+            if (e.GetTotalHistogram()->GetBinContent(i)<minPidTracks) continue;
+            const int j=points.GetN();
+            const double w=.5*rates.GetBinWidth(i);
+            points.SetPoint(j,rates.GetBinCenter(i),100.*e.GetEfficiency(i));
+            points.SetPointError(j,w,w,100.*e.GetEfficiencyErrorLow(i),100.*e.GetEfficiencyErrorUp(i));
+        }
+        points.SetMarkerStyle(marker);
+        points.SetMarkerColor(color);
+        points.SetLineColor(color);
+        if (points.GetN()) legend->AddEntry(DrawPoints(pad,points),label,"p");
+    };
+    draw(protons,"p efficiency",kBlue+2,20);
+    draw(pions,"#pi #rightarrow p mis-ID",kOrange+7,22);
+    if (legend->GetNRows()) legend->Draw();
+    else {
+        delete legend;
+        Text(.21,.52,"No bins with enough matches",.043);
+    }
+
+    TH1D frame("pidRocFrame","PID threshold scan;Pion misidentification (%);Proton efficiency (%)",100,0.,100.);
+    frame.SetMinimum(0.);
+    frame.SetMaximum(105.);
+    Panel(c,4,frame);
+    if (p.size()<minPidTracks || pi.size()<minPidTracks) {
+        Text(.21,.52,"Need more matches of both species",.043);
+        return;
+    }
+    // Walk down the sorted scores, accepting all ties together. Include overflow tracks.
+    std::sort(p.begin(),p.end());
+    std::sort(pi.begin(),pi.end());
+    TGraph roc, nominal;
+    roc.SetName("pidROC");
+    roc.SetTitle("PID threshold scan;Pion misidentification (%);Proton efficiency (%)");
+    roc.SetPoint(0,0.,0.);
+    auto accepted=[](const Reals& v, size_t i){ return 100.*(v.size()-i)/v.size(); };
+    auto positive=[&](const Reals& v){ return accepted(v,std::upper_bound(v.begin(),v.end(),0.)-v.begin()); };
+    nominal.SetName("pidDefaultPoint");
+    nominal.SetTitle("Default PID;Pion misidentification (%);Proton efficiency (%)");
+    nominal.SetPoint(0,positive(pi),positive(p));
+    size_t i=p.size(), j=pi.size();
+    while (i || j) {
+        const double score=!i ? pi[j-1] : !j ? p[i-1] : std::max(p[i-1],pi[j-1]);
+        while (i && p[i-1]==score) --i;
+        while (j && pi[j-1]==score) --j;
+        roc.SetPoint(roc.GetN(),accepted(pi,j),accepted(p,i));
+    }
+    roc.SetLineColor(kBlue+2);
+    roc.SetLineWidth(2);
+    roc.Write();
+    roc.DrawClone("L SAME");
+    nominal.SetMarkerStyle(20);
+    nominal.SetMarkerSize(1.3);
+    nominal.SetMarkerColor(kOrange+7);
+    nominal.Write();
+    nominal.DrawClone("P SAME");
+    Text(.32,.36,Form("Default: %.2f%% p efficiency",positive(p)),.042,kOrange+7);
+    Text(.32,.29,Form("%.2f%% #pi #rightarrow p mis-ID",positive(pi)),.042,kOrange+7);
+}
+
+void PlotPid(PidBand& pion, PidBand& proton, const std::vector<Primary>& rows,
+             const Axis& axis, const std::string& subtitle, const std::string& stem)
 {
     pion.Summarize();
     proton.Summarize();
@@ -489,7 +581,7 @@ void PlotPid(PidBand& pion, PidBand& proton, const std::string& subtitle, const 
     }
 
     auto* c=Canvas("pidSeparationCanvas","TPC proton / pion PID separation"+subtitle,
-        Form("Separation = distance between centers / average width   |   At least %zu matches per species per bin   |   68%% bootstrap intervals",minPidTracks),1);
+        "Separation = distance between centers / average width   |   PID uses dE/dx and helix momentum   |   Matched primaries");
     auto panel=[&](int index, const char* title, TGraphAsymmErrors& first, TGraphAsymmErrors& second,
                    const char* firstLabel, const char* secondLabel, double low, double high) {
         TH1D frame(Form("pidFrame%d",index),title,bins.GetNbinsX(),0.,bins.GetXaxis()->GetXmax());
@@ -529,6 +621,7 @@ void PlotPid(PidBand& pion, PidBand& proton, const std::string& subtitle, const 
           pion.medians,proton.medians,"#pi^{#pm}","p",low*.8,high*1.25);
     panel(2,"PID separation;Fitted p (GeV/c);Separation power",
           standard,robust,"|#Delta mean| / #bar{#sigma}","|#Delta median| / #bar{#sigma}_{68}",0.,top*1.15);
+    PidRates(c,rows,axis);
     Save(c,"pidSeparationCanvas",stem+"_pid_separation.png");
 }
 
@@ -602,7 +695,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& p, const std::stri
         if (!hist->GetEntries()) Text(.25,.52,"No matched tracks",.045);
     }
     Save(canvas,"dEdxCanvas",stem+"_dedx.png");
-    PlotPid(pionBand,protonBand,subtitle,stem);
+    PlotPid(pionBand,protonBand,rows,pidAxis,subtitle,stem);
 }
 }
 

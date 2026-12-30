@@ -6,6 +6,8 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <random>
+#include <set>
 #include <tuple>
 #include <type_traits>
 
@@ -141,7 +143,118 @@ void LoadParent(Inspector& view,TFile& tracked)
         return;
     }
 }
+// Apply the same trial clustering and truth vote to both charge displays.
+template<class Visitor>
+bool VisitProtons(const Inspector& view,Long64_t first,Long64_t end,Visitor visit)
+{
+    TDirectory::TContext context;
+    TFile file(view.file.c_str(),"READ");
+    auto* tree=file.Get<TTree>("tree");
+    if (!tree) throw std::runtime_error("Missing charge sample tree");
+    const bool full=tree->GetBranch("G4TrackID") && tree->GetBranch("G4TrackPDG");
+    if (!full && !(tree->GetBranch("genTrackID") && tree->GetBranch("genPDG"))) return false;
+    tpc_io::PadReader reader(tree,view.prefix);
+    auto* metadata=file.Get<TNamed>("tracking");
+    const double plane=metadata ? TPCFitOptions::FromMetadata(metadata->GetTitle()).readoutZ
+                                : TPCFitOptions{}.readoutZ;
+    std::unique_ptr<TTreeReaderValue<double>> readout;
+    if (tree->GetBranch("TPCReadoutZ"))
+        readout=std::make_unique<TTreeReaderValue<double>>(reader.reader,"TPCReadoutZ");
+    Indices ids(reader.reader,full ? "G4TrackID" : "genTrackID");
+    Indices pdg(reader.reader,full ? "G4TrackPDG" : "genPDG");
+    std::unique_ptr<Sources> raw;
+    if (!reader.ownerOffset && view.prefix!="hit")
+        raw=std::make_unique<Sources>(*tree,reader.reader,view.prefix);
+    bool hasTruth=false;
+    for (Long64_t entry=first;entry<end;++entry) {
+        auto event=reader.Read(entry);
+        if (ids->size()!=pdg->size() || ids->empty()) continue;
+        std::set<int> protonIDs;
+        for (size_t i=0;i<ids->size();++i)
+            if ((*pdg)[i]==2212 && (*ids)[i]>0) protonIDs.insert((*ids)[i]);
+
+        // Recompute the owner after trial cuts, since stored cluster IDs can change.
+        event.clusters=view.policy.Run(event.hits);
+        std::vector<Ints> links;
+        if (!event.ownerOffset.empty()) event.Associate();
+        else if (!raw || !raw->ids || !raw->z || (**raw->ids).size()!=(**raw->z).size() ||
+                 !raw->Links(event.hits,links)) continue;
+        hasTruth=true;
+        for (size_t c=0;c<event.clusters.size();++c) {
+            const auto& cluster=event.clusters[c];
+            int owner=-1;
+            if (!event.ownerOffset.empty()) owner=event.ownership.cluster.id.at(c);
+            else {
+                // Without electron votes, require agreement across all raw contributors.
+                const auto& contributors=links.at(cluster.hitIndices.front());
+                if (contributors.size()!=1) continue;
+                owner=contributors.front();
+                if (!std::all_of(cluster.hitIndices.begin(),cluster.hitIndices.end(),
+                                 [&](int i){ return links.at(i)==contributors; })) continue;
+            }
+            if (!protonIDs.count(owner)) continue;
+            visit(entry,event,c,readout ? **readout : plane);
+        }
+    }
+    return hasTruth;
+}
 } // namespace
+
+ChargeSample::ChargeSample(Long64_t start,const Inspector& view)
+    : first(start),end(std::min(start+blockSize,view.entries)),policy(view.policy),
+      protons(end-first)
+{
+    hasTruth=VisitProtons(view,first,end,[&](Long64_t entry,const TPCEvent& event,size_t c,double) {
+        auto& flags=protons[entry-first];
+        if (flags.empty()) flags.resize(event.clusters.size());
+        flags[c]=true;
+        const auto& cluster=event.clusters[c];
+        if (!PassesZ(cluster)) return;
+        const auto shares=TPCClusterStudy::ChargeShares(cluster,event.hits);
+        if (!shares.IsShared()) return;
+        if (shares.usesElectrons) hasCounts=true;
+        else hasEnergy=true;
+        Fill(shares);
+    });
+}
+
+int DriftStudy::Interval(double distance)
+{
+    if (!std::isfinite(distance) || distance<0. || distance>width*intervals) return -1;
+    return std::min(int(distance/width),intervals-1);
+}
+
+DriftStudy::DriftStudy(Long64_t start,const Inspector& view)
+    : first(start),end(std::min(start+blockSize,view.entries)),policy(view.policy)
+{
+    std::array<std::vector<TPCClusterStudy::ChargeDistribution>,intervals> candidates;
+    hasTruth=VisitProtons(view,first,end,[&](Long64_t,const TPCEvent& event,size_t c,double readout) {
+        const auto& cluster=event.clusters[c];
+        const int bin=Interval(std::abs(cluster.z-readout));
+        if (bin<0 || cluster.hitIndices.size()<2) return;
+        auto shares=TPCClusterStudy::ChargeShares(cluster,event.hits);
+        if (shares.IsShared()) candidates[bin].push_back(std::move(shares));
+    });
+    // Do not let an empty interval erase the other panels in short input files.
+    for (const auto& group:candidates)
+        if (!group.empty() && (!perBin || group.size()<perBin)) perBin=group.size();
+    std::mt19937 rng(seed);
+    for (int i=0;i<intervals;++i) {
+        auto& bin=bins[i];
+        auto& group=candidates[i];
+        bin.available=group.size();
+        if (group.empty()) continue;
+        std::shuffle(group.begin(),group.end(),rng);
+        for (size_t j=0;j<perBin;++j) {
+            const auto& shares=group[j];
+            bin.Fill(shares);
+            double peak=0.;
+            for (const auto& pad:shares.pads) peak=std::max(peak,pad.fraction);
+            bin.sumPeak+=peak;
+            ++bin.used;
+        }
+    }
+}
 
 void Inspector::Read(Long64_t index,int id)
 {

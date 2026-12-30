@@ -221,6 +221,7 @@ bool PidPlot(const std::string& stem)
             Primary row{0,i,pdg,1.,.75,0.};
             row.recoIndex=i;
             row.pFit=.525;
+            row.pHelix=.825; // PID must use the uncorrected momentum.
             // Equal-sized bands with means 2 and 5, and central half-widths 1 and 2.
             row.dEdx=pdg==2212 ? (i<5 ? 300. : 700.) : (i<5 ? 100. : 300.);
             rows.push_back(row);
@@ -242,6 +243,25 @@ bool PidPlot(const std::string& stem)
     auto* median=file.Get<TGraphAsymmErrors>("pidSeparation68VsPFit");
     auto* counts=file.Get<TH1D>("pidCountsProton");
     auto* pion=file.Get<TGraphAsymmErrors>("pidMedianPion");
+    auto* eff=file.Get<TEfficiency>("pidProtonEfficiency");
+    auto* mis=file.Get<TEfficiency>("pidPionMisID");
+    auto* roc=file.Get<TGraph>("pidROC");
+    auto* point=file.Get<TGraph>("pidDefaultPoint");
+    if (!eff || !mis || !roc || !point || !roc->GetN() || point->GetN()!=1) return false;
+    const int bin=eff->GetTotalHistogram()->FindFixBin(.825);
+    if (eff->GetTotalHistogram()->GetBinContent(bin)!=29 ||
+        mis->GetTotalHistogram()->GetBinContent(bin)!=30 ||
+        std::abs(point->GetPointX(0)-100.*mis->GetEfficiency(bin))>1.e-10 ||
+        std::abs(point->GetPointY(0)-100.*eff->GetEfficiency(bin))>1.e-10) return false;
+    // Five distinct losses at one momentum. Identical scores must enter together.
+    if (roc->GetN()>6 || roc->GetPointX(0)!=0. || roc->GetPointY(0)!=0. ||
+        roc->GetPointX(roc->GetN()-1)!=100. || roc->GetPointY(roc->GetN()-1)!=100.) return false;
+    bool onCurve=false;
+    for (int j=0; j<roc->GetN(); ++j) {
+        if (j && (roc->GetPointX(j)<roc->GetPointX(j-1) || roc->GetPointY(j)<roc->GetPointY(j-1))) return false;
+        onCurve |= roc->GetPointX(j)==point->GetPointX(0) && roc->GetPointY(j)==point->GetPointY(0);
+    }
+    if (!onCurve) return false;
     return file.Get("pidSeparationCanvas") && counts && counts->Integral()==29 &&
            pion && pion->GetN()==3 && std::abs(pion->GetPointY(0)-2.)<1.e-12 &&
            mean && median && mean->GetN()==1 && median->GetN()==1 &&
@@ -322,7 +342,7 @@ bool Plots(bool withGenfit=true)
         auto* above = file.Get<TParameter<double>>("resolution68PValueAbove");
         auto* below = file.Get<TParameter<double>>("resolution68PValueBelow");
         auto* pid=file.Get<TGraphAsymmErrors>("pidSeparationVsPFit");
-        ok = resolutionOK && pid && !pid->GetN() && file.Get("pValueResolutionCanvas") && above && below &&
+        ok = resolutionOK && pid && !pid->GetN() && !file.Get("pidROC") && file.Get("pValueResolutionCanvas") && above && below &&
              std::abs(above->GetVal()-.0068)<1.e-12 && std::abs(below->GetVal()-.0136)<1.e-12 &&
              file.Get<TParameter<Long64_t>>("matchesPValueExcluded")->GetVal()==2 &&
              LossCurves(file) &&

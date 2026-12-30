@@ -7,6 +7,35 @@
 #include <set>
 #include <stdexcept>
 
+TPCClusterStudy::ChargeDistribution TPCClusterStudy::ChargeShares(
+    const TPCHitCluster& cluster, const std::vector<TPCHit>& hits)
+{
+    // Multiple Z samples on one pad can belong to the same connected cluster.
+    std::map<std::pair<int,int>,PadShare> pads;
+    double electrons=0.;
+    bool counted=true;
+    for (int i:cluster.hitIndices) {
+        const auto& hit=hits.at(i);
+        counted &= hit.electrons>0;
+        electrons+=hit.electrons;
+    }
+    const double total=counted ? electrons : cluster.edep;
+    for (int i:cluster.hitIndices) {
+        const auto& hit=hits.at(i);
+        auto& pad=pads[{hit.sector,hit.row}];
+        const auto d=lamps_pad::axis[hit.sector-1];
+        pad.dx=(cluster.x-hit.x)*d.y-(cluster.y-hit.y)*d.x;
+        pad.fraction+=counted ? hit.electrons : hit.edep;
+    }
+    ChargeDistribution result{counted,{}};
+    result.pads.reserve(pads.size());
+    for (const auto& item:pads) {
+        const auto& pad=item.second;
+        result.pads.push_back({pad.dx,pad.fraction/total});
+    }
+    return result;
+}
+
 TPCClusterStudy::Counts TPCClusterStudy::CountsAt(double span) const
 {
     if (anchor<0) return {0,0};

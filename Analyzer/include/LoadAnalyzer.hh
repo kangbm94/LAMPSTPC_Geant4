@@ -29,6 +29,7 @@
 
 // Event views and interactive callbacks
 #include "../src/ClusterInput.cc"
+#include "../src/ClusterCharge.cc"
 #include "../src/ClusterInspector.cc"
 #include "../src/ClusterOverview.cc"
 #include "../src/HitView.cc"

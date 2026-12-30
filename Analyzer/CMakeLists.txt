@@ -19,7 +19,7 @@ add_library(AnalyzerCore STATIC
     src/TPCSecondarySearch.cc src/TPCTrackFit.cc src/TPCTrackFollowing.cc
     src/TPCPerformance.cc src/TPCPerformancePlots.cc src/TPCPositionPlots.cc
     src/TPCDisplayHelix.cc src/TPCDisplaySelection.cc src/XiReconstruction.cc
-    src/ClusterInput.cc src/ClusterInspector.cc src/ClusterOverview.cc)
+    src/ClusterInput.cc src/ClusterCharge.cc src/ClusterInspector.cc src/ClusterOverview.cc)
 target_compile_features(AnalyzerCore PUBLIC cxx_std_17)
 target_include_directories(AnalyzerCore PUBLIC include ../include)
 target_link_libraries(AnalyzerCore PUBLIC ROOT::Core ROOT::RIO ROOT::Tree ROOT::TreePlayer

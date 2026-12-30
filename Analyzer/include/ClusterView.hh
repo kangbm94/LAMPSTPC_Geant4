@@ -2,10 +2,16 @@
 #include "TPCClusterStudy.hh"
 #include "LAMPSTOFDisplay.hh"
 #include "TCanvas.h"
+#include "TH2D.h"
+#include "TProfile.h"
+#include <array>
+#include <memory>
 #include <string>
 
 namespace pad_view {
 void Global();
+void Charge();
+void Drift();
 TCanvas* Open(const std::string& file,Long64_t entry,int cluster,double maxZSpan,
               bool crossSectors,const std::string& source);
 }
@@ -22,8 +28,12 @@ struct TrackPath {
     std::vector<Point> points;
     Point Midpoint() const;
 };
+struct ChargeSample;
+struct DriftStudy;
 /// Maintains the current event, selected cluster, zoom and diagnostic list across display callbacks.
 struct Inspector : TPCClusterStudy {
+    std::shared_ptr<ChargeSample> charge;
+    std::shared_ptr<DriftStudy> drift;
     std::string file,prefix;
     Long64_t entry=0,entries=0;
     int event=0,page=0;
@@ -51,6 +61,59 @@ struct Inspector : TPCClusterStudy {
 };
 extern Inspector s;
 
+/// Common axes for the positive-Z plot and all drift intervals.
+struct ChargeMap {
+    TH2D counts{"padCharge",";x_{cluster} - x_{pad}  (mm);Q_{pad} / Q_{cluster};Pads",
+                61,-15.25,15.25,51,-.01,1.01};
+    TProfile mean{"meanPadCharge","",61,-15.25,15.25};
+    ChargeMap() {
+        counts.SetDirectory(nullptr);
+        mean.SetDirectory(nullptr);
+    }
+    void Fill(const TPCClusterStudy::ChargeDistribution& shares) {
+        for (const auto& pad:shares.pads) {
+            counts.Fill(pad.dx,pad.fraction);
+            mean.Fill(pad.dx,pad.fraction);
+        }
+    }
+};
+
+/// Cache the distribution while moving between clusters in one block of entries.
+struct ChargeSample : ChargeMap {
+    static constexpr Long64_t blockSize=100;
+    // Apply the drift selection to the full cluster, preserving its charge fractions.
+    static bool PassesZ(const TPCHitCluster& cluster) { return cluster.z>0.; }
+    Long64_t first, end;
+    TPCHitClustering policy;
+    bool hasCounts=false, hasEnergy=false;
+    bool hasTruth=false;
+    std::vector<std::vector<bool>> protons;
+    ChargeSample(Long64_t start,const Inspector& view);
+    bool IsProton(Long64_t entry,int cluster) const {
+        const auto& flags=protons.at(entry-first);
+        return cluster>=0 && size_t(cluster)<flags.size() && flags[cluster];
+    }
+};
+
+/// Equal-size random samples of whole proton clusters, grouped by drift distance.
+struct DriftStudy {
+    static constexpr Long64_t blockSize=1000;
+    static constexpr int intervals=6, width=200;
+    static constexpr unsigned seed=41723;
+    struct Bin : ChargeMap {
+        size_t available=0, used=0;
+        double sumPeak=0.;
+    };
+    std::array<Bin,intervals> bins;
+    Long64_t first, end;
+    TPCHitClustering policy;
+    bool hasTruth=false;
+    size_t perBin=0;
+    static int Interval(double distance);
+    DriftStudy(Long64_t start,const Inspector& view);
+    void SaveTable(const std::string& path) const;
+};
+
 /// Shared ROOT colors for the global event view and the local cluster inspection panels.
 struct Colors {
     int navy=TColor::GetColor("#102D43"), ink=TColor::GetColor("#15374D"),
@@ -69,4 +132,6 @@ void Button(TCanvas* c,const char* title,const char* cmd,int x,int y,int width,i
 void Axes(TPad* p,double x,double y,double u,double v,const char* tx,const char* ty,const Colors& c);
 TCanvas* EventCanvas();
 void DrawEvent();
+TCanvas* DrawCharge(bool open=false);
+TCanvas* DrawDrift(bool open=false);
 } // namespace pad_view::detail

@@ -28,6 +28,15 @@ public:
     };
     std::vector<Repeat> repeats;
     std::vector<bool> repeated; // Indexed by current cluster ID.
+    /// One point per physical pad, with signed sector-local offset in mm.
+    struct PadShare { double dx, fraction; };
+    struct ChargeDistribution {
+        bool usesElectrons;
+        std::vector<PadShare> pads;
+        bool IsShared() const { return pads.size() >= 2; }
+    };
+    static ChargeDistribution ChargeShares(const TPCHitCluster& cluster,
+                                            const std::vector<TPCHit>& hits);
     void Recluster();
     void Select(int id);
     /// Number of hits in the anchor cluster and total clusters in the event for a trial cut.

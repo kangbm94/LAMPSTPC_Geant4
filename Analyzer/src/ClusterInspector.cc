@@ -118,7 +118,8 @@ void Build(const Colors& c)
     Button(cv,"-1 mm","pad_view::Adjust(-1)",1102,867,82,c.band);
     Button(cv,"+1 mm","pad_view::Adjust(1)",1192,867,82,c.band);
     Button(cv,"+5 mm","pad_view::Adjust(5)",1282,867,82,c.band);
-    Button(cv,"Toggle sectors","pad_view::ToggleSectors()",1378,867,190,c.faint);
+    Button(cv,"Sectors","pad_view::ToggleSectors()",1378,867,90,c.faint);
+    Button(cv,"Charge","pad_view::Charge()",1478,867,90,c.band);
     Button(cv,"Global","pad_view::Global()",580,15,110,c.band);
     Button(cv,"Neighbor","pad_view::Neighbor()",705,15,130,c.pale);
     Button(cv,"Z range","pad_view::ToggleRange()",850,15,116,c.faint);
@@ -334,6 +335,8 @@ void Draw(bool inspect=false,bool global=false)
     TVirtualPad::TContext context;
     const Colors c;
     if (global || EventCanvas() || (!inspect && !Canvas())) DrawEvent();
+    DrawCharge();
+    DrawDrift();
     if (!inspect && !Canvas()) return;
     if (!Canvas()) Build(c);
     Summary(c);

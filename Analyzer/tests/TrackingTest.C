@@ -100,6 +100,41 @@ void CheckClustering()
     Check(clustering.Run({}).empty(),"Empty event");
 }
 
+void CheckChargeSharing()
+{
+    // Both pads straddle zero. Only the energy-weighted cluster Z determines acceptance.
+    for (double energy : {1.,2.,3.}) {
+        const auto groups=TPCHitClustering{}.Run({Pad(1,0,-1,-2.),Pad(1,0,1,1.,energy)});
+        Check(groups.size()==1 && pad_view::detail::ChargeSample::PassesZ(groups.front())==(energy>2.),
+              "Charge plot requires strictly positive cluster Z");
+    }
+    // Two Z samples on one pad. Rotate the example around the chamber so
+    // using detector X instead of sector-local X fails this check.
+    for (int sector=1;sector<=lastSector;++sector) {
+        std::vector<TPCHit> hits{Pad(sector,0,-1,0.),Pad(sector,0,-1,6.),Pad(sector,0,1,3.,2.)};
+        hits[0].electrons=2;
+        hits[1].electrons=4;
+        hits[2].electrons=2;
+        const auto groups=TPCHitClustering{}.Run(hits);
+        Check(groups.size()==1,"Charge-sharing fixture split");
+        const auto shares=TPCClusterStudy::ChargeShares(groups[0],hits);
+        Check(shares.usesElectrons && shares.pads.size()==2 &&
+              shares.pads[0].fraction==.75 && shares.pads[1].fraction==.25,
+              "Sum electron counts once per physical pad");
+        const auto half=.5*std::hypot(hits[0].x-hits[2].x,hits[0].y-hits[2].y);
+        Check(std::abs(shares.pads[0].dx-half)<1.e-10 && std::abs(shares.pads[1].dx+half)<1.e-10,
+              "Offset must be centroid minus pad along increasing local row");
+        hits[1].electrons=-1;
+        const auto fallback=TPCClusterStudy::ChargeShares(groups[0],hits);
+        Check(!fallback.usesElectrons && fallback.pads[0].fraction==.5 && fallback.pads[1].fraction==.5,
+              "Use energy for the entire cluster if a count is missing");
+        hits.pop_back();
+        const auto single=TPCHitClustering{}.Run(hits);
+        Check(single.size()==1 && !TPCClusterStudy::ChargeShares(single[0],hits).IsShared(),
+              "Multiple Z samples on one physical pad do not share charge");
+    }
+}
+
 void CheckClusterStudy()
 {
     TPCClusterStudy study;
@@ -309,6 +344,61 @@ void CheckPropagationSearch()
     Check(event.clusterTrack[extra]==-1 && event.trackNClusters[0]==21,"Propagation toggle");
 }
 
+void CheckDriftIntervals()
+{
+    using pad_view::detail::DriftStudy;
+    Check(DriftStudy::Interval(0.)==0 && DriftStudy::Interval(199.99)==0 &&
+          DriftStudy::Interval(200.)==1 && DriftStudy::Interval(1200.)==5 &&
+          DriftStudy::Interval(1200.1)==-1,"Drift interval edges");
+    namespace fs=std::filesystem;
+    const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto file=fs::temp_directory_path()/("drift-test-"+std::to_string(stamp)+".root");
+    {
+        TFile out(file.c_str(),"CREATE");
+        TTree tree("tree","drift intervals");
+        int id=0;
+        double readout=-500.;
+        std::vector<int> ids{11}, pdg{2212}, sector{5,5}, layer{0,0}, row{-1,1};
+        std::vector<int> offsets{0,1,2}, owners{11,11}, electrons{3,1};
+        std::vector<double> x{-1.75,1.75}, y{110.,110.}, z(2), energy{3.,1.};
+        tree.Branch("eventID",&id);
+        tree.Branch("TPCReadoutZ",&readout);
+        tree.Branch("G4TrackID",&ids);
+        tree.Branch("G4TrackPDG",&pdg);
+        tree.Branch("SmearedTPCsector",&sector);
+        tree.Branch("SmearedTPClayer",&layer);
+        tree.Branch("SmearedTPCrow",&row);
+        tree.Branch("SmearedTPCx",&x);
+        tree.Branch("SmearedTPCy",&y);
+        tree.Branch("SmearedTPCz",&z);
+        tree.Branch("SmearedTPCedep",&energy);
+        tree.Branch("SmearedTPCownerOffset",&offsets);
+        tree.Branch("SmearedTPCownerTrackID",&owners);
+        tree.Branch("SmearedTPCownerNElectrons",&electrons);
+        tree.Branch("SmearedTPCnElectrons",&electrons);
+        for (;id<=1000;++id) {
+            z[0]=z[1]=readout+(id<750 ? 150. : 650.);
+            tree.Fill();
+        }
+        tree.Write();
+    }
+    pad_view::detail::Inspector view;
+    view.file=file.string();
+    view.prefix="auto";
+    view.Read(0);
+    DriftStudy study(0,view);
+    Check(study.end==1000 && study.perBin==250 && study.bins[0].available==750 &&
+          study.bins[3].available==250 && study.bins[1].used==0,"Match nonempty drift samples");
+    for (int i:{0,3}) {
+        const auto& b=study.bins[i];
+        Check(b.used==250 && b.counts.GetEntries()==500 && b.mean.GetEntries()==500 &&
+              b.sumPeak==187.5,"Draw whole clusters without losing pads");
+    }
+    DriftStudy last(1000,view);
+    Check(last.end==1001 && last.bins[3].used==1,"Last partial drift block");
+    fs::remove(file);
+}
+
 void CheckIO()
 {
     namespace fs = std::filesystem;
@@ -378,7 +468,13 @@ void CheckIO()
             contributors.assign(x.size(),11);
             electrons.assign(x.size(),10);
             if (!x.empty()) contributors[0] = 5;
+            // In event 43 the secondary proton wins the cross-sector cluster 15 to 10.
+            if (id==43) {
+                pdg[2]=2212;
+                electrons[1]=15;
+            }
             tree.Fill();
+            pdg[2]=13;
         };
         fill();
         ++id;
@@ -524,6 +620,17 @@ void CheckIO()
     Check(inspector.hasRaw && inspector.rawZ==saved.z && inspector.mcLinks &&
           inspector.padTracks.at(1)==std::vector<int>{11} && inspector.tof.hits.size()==2,
           "Stored cluster diagnostics without simulation");
+    inspector.policy.crossSectors=true;
+    pad_view::detail::ChargeSample sample(0,inspector);
+    Check(sample.end==13 && sample.IsProton(1,0) && !sample.IsProton(2,0) &&
+          sample.counts.GetEntries()==2 && sample.mean.GetEntries()==2 &&
+          sample.counts.GetBinContent(sample.counts.FindBin(0.,1.))==0,
+          "Only the two pads of the proton-owned cluster enter the charge map and mean");
+    inspector.policy.crossSectors=false;
+    pad_view::detail::ChargeSample separate(0,inspector);
+    Check(separate.IsProton(1,0)!=separate.IsProton(1,1) &&
+          separate.counts.GetEntries()==0 && separate.mean.GetEntries()==0,
+          "Splitting the pair separates the proton and pion and excludes single pads");
     fs::remove(output);
     fs::remove(dir);
 }
@@ -535,6 +642,8 @@ int TrackingTest()
     try {
         CheckPadBins();
         CheckClustering();
+        CheckChargeSharing();
+        CheckDriftIntervals();
         CheckClusterStudy();
         CheckRepeatedLayers();
         CheckPatterns();

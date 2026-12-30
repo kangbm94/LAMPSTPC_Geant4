@@ -320,7 +320,7 @@ The `primaries.dEdx` branch copies `trackdEdx` from the selected reconstructed t
 
 Use a mixed sample to measure how well dE/dx distinguishes protons from charged pions. The figure `figs/<stem>_pid_separation.png` uses one selected match per generated primary. The generated PDG code labels the species (2212 or ±211). The measurement uses each track's reconstructed dE/dx and fitted momentum `pFit`.
 
-The left panel shows the median dE/dx and the 16th to 84th percentiles for each species. The right panel shows the distance between band centers divided by their average width in each fitted momentum bin.
+The upper left panel shows the median dE/dx and the 16th to 84th percentiles for each species. The upper right panel shows the distance between band centers divided by their average width in each fitted momentum bin.
 
 | ROOT graph | Center | Width |
 |---|---|---|
@@ -332,6 +332,15 @@ Both use `S = 2 |center_p − center_π| / (width_p + width_π)`. Larger values 
 The 24 equal bins span the fitted momentum range of the dE/dx plot. Each band requires at least ten finite, positive dE/dx measurements per bin. Separation requires both bands and a positive average width. Horizontal bars on the right span the bin. Vertical bars show the central 68% of 300 bootstrap estimates, resampling each species separately.
 
 The performance ROOT file also stores `pidSeparationCanvas`, the two band graphs `pidMedianPion` and `pidMedianProton`, and the histograms `pidCountsPion` and `pidCountsProton`, including overflow.
+
+#### Proton efficiency and pion misidentification
+
+The lower panels evaluate the two-species dE/dx rule using **helix momentum before energy-loss correction**. This avoids feeding the mass-dependent refit back into PID. The rule compares the measured loss to the scaled P20 expectation for each mass. The score is the absolute log-distance for the pion minus that for the proton. Positive scores select protons. The study evaluates this rule even for files reconstructed with a fixed mass.
+
+- The lower left shows the fraction selected as protons among matched protons (`pidProtonEfficiency`) and among matched charged pions (`pidPionMisID`). Both ROOT objects are `TEfficiency` fractions. The plot shows percentages with 68% Wilson intervals for bins with at least ten valid tracks of that species.
+- The lower right scans the score threshold. The `pidROC` graph gives proton efficiency versus pion misidentification in percent. Equal scores enter together. The marker `pidDefaultPoint` uses the strict threshold of zero. The scan includes momentum overflow and requires ten valid matches per species overall.
+
+These rates exclude unmatched primaries and invalid measurements. They describe PID conditional on reconstruction. Generated species labels only determine the denominators.
 
 ### Generator distributions
 
@@ -407,6 +416,31 @@ Arguments are input file, zero-based entry, cluster index (−1 opens the monito
 - **Change list** cycles between repeated clusters, widest Z spans and smallest Z gaps. Span is the difference between the highest and lowest member Z. Gap is the smallest absolute Z difference between hits in different clusters on the same or adjacent pads of one layer. It includes sector neighbors even when joining sectors is disabled. A dash means no such neighbor.
 - Click a cluster in **Local XY** to open its diagnostics without moving the window. **Inspect Z** opens the highlighted cluster, initially the one nearest the zoom center. Select from the radius-versus-Z projection or ranked list to recenter on that cluster. **Global** brings the monitor back to the front.
 
+### Pad charge sharing
+
+Click **Charge** in either the event monitor or the cluster inspector. The color map counts one entry per physical pad in each **proton-owned cluster with at least two pads and an energy-weighted centroid at z > 0**. With the default readout plane at −600 mm, this selects drift distances above 600 mm. All pads in a qualifying cluster contribute, even if a member lies at z ≤ 0. The red line shows the mean fraction in each horizontal bin. Open circles identify the selected cluster when it passes all cuts.
+
+The display repeats the electron vote after each trial clustering. It requires a unique winning Geant4 track with PDG code 2212, including secondary protons. The vote selects the whole cluster and preserves its measured charge and centroid. Without electron votes, all linked raw hits must identify the same proton. Older files with only generator IDs can identify only primary protons. Missing or ambiguous ownership never counts as a proton.
+
+- The horizontal offset is the cluster center minus the pad center in mm, projected onto the pad sector's local X axis. Positive values point toward increasing pad rows. Each pad uses its own sector even when a cluster crosses a boundary.
+- The vertical fraction is the pad's electron count divided by the total count in that cluster. The display combines multiple Z samples from the same pad first. If any member lacks a positive count, it uses deposited energy for the whole cluster. Only clusters with at least two distinct pads enter the map, mean profile and selection overlay. Single-pad clusters remain available in the event and inspector views.
+
+The distribution covers the block of 100 entries containing the current event (0–99, 100–199 and so on). The last block can be shorter. Changing the Z cut or sector setting recomputes the distribution. The visible range is about ±15 mm. Pads outside this range still contribute to the cluster total.
+
+### Charge sharing by drift length
+
+From **Charge**, click **Drift intervals** or run `pad_view::Drift()` in ROOT. The six panels cover the full chamber, including z ≤ 0, with the same proton and multi-pad selection. Drift length is the absolute distance from the cluster centroid to the readout plane along Z. Each 200 mm interval includes its lower edge. The last interval also includes 1,200 mm.
+
+The scan uses the block of 1,000 entries containing the current event, shortened at the end of the file. It randomly samples whole clusters without replacement (seed 41723), matching each populated interval to the smallest nonempty count. Empty intervals stay blank. All panels share a logarithmic color scale. Pad counts can differ because each cluster retains all its pads.
+
+To save the views and interval statistics from `Analyzer/`, run
+
+```sh
+bin/ClusterDisplay out/TPCTrack/mixed_tracked.root --batch -o mixed_protons.png
+```
+
+Under `out/ClusterDisplay/`, this writes `mixed_protons.png`, `mixed_protons_charge.png`, `mixed_protons_drift.png` and `mixed_protons_drift.csv`. The CSV reports counts before and after sampling, the mean largest pad fraction per cluster and the mean fraction for pads with offsets in [−0.25, 0.25) mm. The ROOT macro uses the same suffixes when given an output path.
+
 ### How the monitor counts clusters
 
 **MC ID** uses all contributing Geant4 tracks. Electron mode follows the recorded contributor indices. Other modes group raw hits by pad, sort by Z and use each pad hit's stored raw count. A cluster shared by two tracks counts once for each. The monitor recalculates the groups after each trial cut.
@@ -420,7 +454,7 @@ On tracked input the monitor reads the stored raw coordinates and uses the elect
 - Click a cluster in **Event XY**. **Local pads** shows the pad polygons and other layers in gray. Teal marks members, orange marks other hits on the selected layer and purple marks the energy-weighted centroid.
 - **Z separation** uses the lowest member Z as a plotting reference. Teal lines show the links used to join the group. The purple dashed line marks its energy-weighted mean. **Min gap** gives the smallest absolute Z difference to another member on the same or an adjacent pad, respecting the sector setting. A dash means there is no eligible member.
 - The neighborhood extends six pad columns beyond each side of the cluster, including across sector boundaries. Triangles flag hits beyond the detail range. Choose **Z range** to include them. Click a point in the Z plot to distinguish multiple hits on one pad.
-- Use **±1 mm**, **±5 mm** or **Toggle sectors** to re-run clustering for this entry. The inspector follows the anchor hit when a cluster splits or merges. Cluster IDs can change. At the ROOT prompt, `pad_view::SetSpan(2.5)` sets a precise cut.
+- Use **±1 mm**, **±5 mm** or **Sectors** to re-run clustering for this entry. The inspector follows the anchor hit when a cluster splits or merges. Cluster IDs can change. At the ROOT prompt, `pad_view::SetSpan(2.5)` sets a precise cut.
 - **Pair cut** compares eight cuts without altering the selection. **Anchor group** counts hits in the cluster containing the anchor. **Event clusters** counts all clusters in this event. Inspect the affected hits at each jump and check tracking accuracy separately.
 
 For example, hits on three consecutive pads at Z = 0, 12 and 22 mm form one cluster with a 15 mm cut. The two gaps are 12 and 10 mm. A 10 mm cut leaves the first hit separate and joins the other two.

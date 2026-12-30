@@ -39,7 +39,7 @@ bin/TPCPerformance out/TPCTrack/mixed_tracked.root
 | `TPCTrack` | Reconstruct a Geant4 file. Add `--interactive` for a preview. |
 | `EventDisplay` | Browse tracked events. Use `--where ambiguous` to inspect uncertain ownership. |
 | `HitDisplay` | Compare raw and smeared Geant4 hits. Use `--track` with a Geant4 ID. |
-| `ClusterDisplay` | Select a cluster and inspect its pad hits and Z separations. |
+| `ClusterDisplay` | Inspect pad hits and Z separations. Click **Charge** to see [proton pad charge sharing](ROOT.md#pad-charge-sharing). |
 | `PadLookup` | Explore the pad plane without an input file. |
 | `TPCPerformance` | Measure efficiency, momentum resolution, purity and [proton–pion PID separation](ROOT.md#protonpion-pid-separation) from tracked MC events. |
 | `TPCPositionResolution` | Estimate cluster resolution from tracks and an optional refit. |

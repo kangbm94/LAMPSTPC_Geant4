@@ -20,7 +20,7 @@ void RegisterCallbacks()
         namespace pad_view {
             void Move(int,int); void Click(); void MoveTrack(int); void Inspect();
             void Adjust(double); void ToggleSectors(); void ToggleRange(); void Page(int);
-            void Global(); void Neighbor(); void Overlay(); void Browse(int); void Sort();
+            void Global(); void Charge(); void Drift(); void Neighbor(); void Overlay(); void Browse(int); void Sort();
         }
         namespace tpc_view {
             void Move(int,int); void Click(); void Inspect(); void Toggle(int); void ToggleFilter();

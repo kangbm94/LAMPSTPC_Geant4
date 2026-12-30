@@ -63,6 +63,7 @@ void BuildEvent(const Colors& c)
     make("eventList",1196,126,378,240,false);
     if (!cv->GetAutoExec()) cv->ToggleAutoExec();
     if (gROOT->IsBatch()) return;
+    Button(cv,"Charge","pad_view::Charge()",656,867,88,c.band);
     Button(cv,"< Event","pad_view::Move(-1,0)",754,867,82,c.faint);
     Button(cv,"Event >","pad_view::Move(1,0)",844,867,82,c.faint);
     Button(cv,"< Track","pad_view::MoveTrack(-1)",942,867,82,c.band);
@@ -96,8 +97,8 @@ void EventSummary(const Palette& c)
     EventPanel("eventSummary")->Range(0,0,W,H);
     Box(0,850,W,H,c.navy);
     Text(27,885,"LAMPS   /   Cluster monitor",25,kWhite,12,true);
-    Text(401,885,Form("Event %d    (%lld/%lld)",s.event,s.entry+1,s.entries),18,c.mint);
-    Text(744,885,s.prefix=="hit"?"Tracked pads":s.prefix=="TPC"?"Unsmeared":"Smeared",17,kWhite,32);
+    Text(340,885,Form("Event %d    (%lld/%lld)",s.event,s.entry+1,s.entries),18,c.mint);
+    Text(644,885,s.prefix=="hit"?"Tracked pads":s.prefix=="TPC"?"Unsmeared":"Smeared",17,kWhite,32);
     if (gROOT->IsBatch()) Text(1572,885,"TPC    /    Full event",19,kWhite,32);
     Text(26,822,"Transverse view",21,c.ink,12,true);
     const bool raw=s.hasRaw && (s.overlay&2), pads=s.overlay&1;
