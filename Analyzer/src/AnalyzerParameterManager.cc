@@ -46,7 +46,9 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     if (p.energyLoss!="genfit" && p.energyLoss!="kalman" && p.energyLoss!="off")
         throw std::runtime_error("TRACKING.EnergyLossCorrection must be genfit, kalman or off");
     p.mass = number("TRACKING","MassGeV",true);
-    if (p.energyLoss=="genfit" && tracking.Has("GenfitGeometry")) {
+    // RefitTPC follows the input's correction mode, independently of the
+    // current TPCTrack mode. Resolve the configured path for either command.
+    if (tracking.Has("GenfitGeometry")) {
         const auto& path=tracking.Get("GenfitGeometry").text;
         if (path!="off") {
             const auto base=overrides.count("TRACKING.GenfitGeometry")

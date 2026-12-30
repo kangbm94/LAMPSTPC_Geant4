@@ -574,26 +574,34 @@ giving more weight to bins with more clusters. The resulting coefficients
 stay fixed during tracking. Recalibrate the model if the
 gas, pad geometry or charge sharing changes.
 
-\newpage
 \subsubsection{Resolution as a function of the helix}
-For a measured cluster \(\mathbf P_i=(x_i,y_i,z_i)\), the adaptive
-model predicts the widths of two residuals. The transverse residual is the
-radial error relative to the \emph{track circle}. The longitudinal residual
-compares \(z_i\) with \(z_0+s_i\tan\lambda\) at the same transverse projection.
-Its width includes the uncertainty from that projection.
-
-\example{Local incidence}
-Let \(\mathbf c=(c_x,c_y)\) and let \(\mathbf u_i\) point from the circle
-center to the cluster in \(xy\). The projection \(\mathbf q_i\) and the
-unit track tangent \(\mathbf t_i\) are
+Project the cluster \(\mathbf P_i=(x_i,y_i,z_i)\) onto the fitted circle
+of center \(\mathbf c=(c_x,c_y)\) and radius \(R\). At the projected
+point \(\mathbf q_i\), the unit radial vector \(\mathbf u_i\) and unit
+transverse tangent \(\mathbf t_i\) follow from
 \[
  \phi_i=\operatorname{atan2}(y_i-c_y,x_i-c_x),\quad
  \mathbf u_i=(\cos\phi_i,\sin\phi_i),\quad
  \mathbf q_i=\mathbf c+R\mathbf u_i,\quad
  \mathbf t_i=\epsilon(-\sin\phi_i,\cos\phi_i).
 \]
-The layer normal points from the \emph{TPC axis} to \(\mathbf q_i\).
-The acute angle between this normal and the tangent is
+
+\newpage
+\example{Local incidence and dip}
+At \(\mathbf q_i\), the layer normal \(\mathbf n_i=\mathbf q_i/|\mathbf q_i|\)
+points outward from the TPC axis. The incidence angle \(\alpha_i\) is the
+acute angle between \(\mathbf n_i\) and \(\mathbf t_i\) in the \(xy\) plane.
+The dip angle \(\lambda\) measures the tilt of the momentum \(\mathbf p\)
+from that plane, positive toward \(+z\).
+\begin{center}
+\includegraphics[width=.96\linewidth]{ResolutionAngles.pdf}
+\end{center}
+\noindent{\small Dotted lines connect the helix to its projected arc on the pads.
+The red arrow copies the tangent \(\mathbf p\) to the open circle without
+changing its direction or length. The green arrow shows its transverse
+projection \(p_T\mathbf t_i\). Both angles are drawn at the open circle.\par}
+
+\noindent The incidence angle follows from the fitted circle and the TPC axis,
 \[
  \alpha_i=\operatorname{atan2}\!\left(
  |\mathbf q_i\cdot\mathbf u_i|,\;|\mathbf q_i\cdot\mathbf t_i|\right)
@@ -607,13 +615,16 @@ incidence at a fixed layer radius. The general expression also applies
 to displaced tracks.
 
 \example{Dip and drift}
-The pitch \(\lambda\) obeys
+The dip angle obeys
 \(\tan\lambda=p_z/p_T\). The drift distance uses the measured \(z_i\) and the readout position \(z_{\rm ro}\) (default \(-600\unit{mm}\)).
 Thus changing \(z_0\) alone changes the residual but leaves its weight
 unchanged for a fixed cluster. Reversing the sense or the sign of the
 dip also leaves the widths unchanged.
 
 \example{How to read the resolution functions}
+For each cluster the model predicts the radial uncertainty relative to the
+track circle and the uncertainty in \(z_i-(z_0+s_i\tan\lambda)\).
+The latter includes the uncertainty in the transverse projection.
 The model limits the incidence \(A\), absolute dip \(B\) and drift distance
 \(D\) before evaluating the variances.
 \[
@@ -642,16 +653,6 @@ factor \(f\) scales both widths. Its default value is one.
 \[
  \boxed{\sigma_{xy,i}=f\sqrt{V_{xy}},\qquad \sigma_{z,i}=f\sqrt{V_z}.}
 \]
-
-\example{Momentum and polar angle}
-In a uniform axial field, the radius grows with transverse momentum.
-For fixed charge and field, with polar angle \(\theta_p\) measured from \(+z\),
-\[
- R\propto p_T,\qquad
- |\lambda|=\left|\tfrac{\pi}{2}-\theta_p\right|.
-\]
-At fixed cluster position, momentum enters through the circle geometry
-and dip. There is no independent momentum or particle-species term.
 
 \newpage
 \subsubsection{How the three inputs change the fit weights}
@@ -684,6 +685,16 @@ variance, the falling exponential dominates near the readout. The quadratic
 term produces a shallow minimum near \(850\unit{mm}\) followed by a small
 increase. Both curves describe reconstructed clusters and already include
 the simulated diffusion.
+
+\example{Momentum and polar angle}
+In a uniform axial field, the radius grows with transverse momentum.
+For fixed charge and field, with polar angle \(\theta_p\) measured from \(+z\),
+\[
+ R\propto p_T,\qquad
+ |\lambda|=\left|\tfrac{\pi}{2}-\theta_p\right|.
+\]
+At fixed cluster position, momentum enters through the circle geometry
+and dip. There is no independent momentum or particle-species term.
 
 \example{Read the reference point}
 Take \((c_x,c_y)=(150,150\sqrt{3})\unit{mm}\), \(R=300\unit{mm}\)
@@ -970,8 +981,10 @@ azimuth \(\phi\). The polar angle is measured from \(+z\).\par}
 The tracker groups electron-mode pad hits using a \(15\unit{mm}\)
 pairwise \(z\) cut and allows links across sector boundaries. The hybrid
 search runs first, followed by the free-center Hough search. The helix
-fit uses adaptive resolution. This reference sample predates the removal-only
-default and used neither removal nor assignment.
+fit uses adaptive resolution. The tracker removes the cluster with the
+largest combined pull above 4, refits and repeats while at least six
+clusters would remain (Section~\ref{sec:recovery}). Assignment of free
+clusters is off.
 
 GenFit uses the detector material geometry, nominal cluster covariance
 and a \textbf{pion mass hypothesis for every track}, including protons.
@@ -982,10 +995,10 @@ evaluate the results.
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
 Generated species & Primaries & Matched primaries & Efficiency \\ \midrule
-Proton & 72,313 & 59,159 & 81.81\%\\
-Positive pion & 36,052 & 29,504 & 81.84\%\\
-Negative pion & 36,247 & 29,682 & 81.89\%\\ \midrule
-All species & 144,612 & 118,345 & 81.84\%\\
+Proton & 72,313 & 59,162 & 81.81\%\\
+Positive pion & 36,052 & 29,509 & 81.85\%\\
+Negative pion & 36,247 & 29,686 & 81.90\%\\ \midrule
+All species & 144,612 & 118,357 & 81.84\%\\
 \bottomrule
 \end{tabular*}
 \end{data}
@@ -1000,11 +1013,11 @@ candidates. Neither GenFit convergence nor a purity cut is required.
  \epsilon_{\rm det}=
  \frac{\text{charged primaries with a matched helix}}
       {\text{all generated charged primaries}}
- =\frac{118{,}345}{144{,}612}=\mathbf{81.84\%}.
+ =\frac{118{,}357}{144{,}612}=\mathbf{81.84\%}.
 \]
 The denominator includes particles that cross too few active layers to
 form a track. This measure includes geometrical acceptance. The 68\%
-Wilson interval is \(81.73\%\) to \(81.94\%\).
+Wilson interval is \(81.74\%\) to \(81.95\%\).
 \begin{center}
 \includegraphics[width=.98\linewidth]{MixedEfficiency.pdf}
 \end{center}
@@ -1014,25 +1027,31 @@ often smaller than the markers. Each cell below gives the percentage of
 generated primaries matched within that bin.\par}
 
 \example{Angular dependence}
-For \(|\cos\theta|<0.6\), efficiency reaches \(98.20\%\).
-The region \(\cos\theta<-0.6\) accounts for 22,829 of the 26,267 missed
+For \(|\cos\theta|<0.6\), efficiency reaches \(98.21\%\).
+The region \(\cos\theta<-0.6\) accounts for 22,828 of the 26,255 missed
 primaries (\(86.9\%\)). The target lies upstream of the chamber center,
 so particles traveling toward \(-z\) have less distance to cross pad
 layers before leaving the active volume.
 
 \example{Momentum dependence}
-The efficiency averaged over angle is \(72.91\%\) in the
+The efficiency averaged over angle is \(72.89\%\) in the
 \(0.1\)--\(0.2\unit{GeV}/c\) bin. Above \(0.2\unit{GeV}/c\) it ranges
-from \(82.34\%\) to \(83.51\%\). The map shows how the low-momentum
+from \(82.34\%\) to \(83.54\%\). The map shows how the low-momentum
 loss varies with direction.
+
+\example{Effect of outlier rejection}
+The refit removed 125,138 clusters and kept every track candidate.
+Repeating the ownership vote gained 38 primary matches and lost 26.
+The net gain of 12 increased efficiency by 0.008 percentage points.
+Both efficiencies round to \(81.84\%\).
 
 \newpage
 \subsection{Momentum resolution}\label{sec:momperf}
-Of the 118,345 matched primaries, 118,293 have both a helix and a
-successful GenFit estimate (\(99.96\%\)). The comparison excludes
-the other 52 from both columns. For split tracks, the candidate with
+Of the 118,357 matched primaries, 118,352 have both a helix and a
+successful GenFit estimate. We exclude the five failed corrections
+from both columns. For split tracks, the candidate with
 the most votes for the primary wins. A tie favors the smaller total
-vote count. Both estimates use this same candidate.
+vote count. Both fits use that candidate.
 
 The plots show the central 68\% half-width of
 \((p_{\rm rec}-p_{\rm gen})/p_{\rm gen}\) as defined in
@@ -1050,24 +1069,29 @@ in the momentum panel.\par}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
 Sample & Pairs & Helix \(\sigma_{68}\) & GenFit \(\sigma_{68}\)\\ \midrule
-Charged pions & 59,170 & 3.93\% & 3.70\%\\
-Protons & 59,123 & 6.15\% & 6.18\%\\ \midrule
-All species & 118,293 & 4.95\% & 4.86\%\\
+Charged pions & 59,194 & 3.74\% & 3.42\%\\
+Protons & 59,158 & 5.92\% & 5.66\%\\ \midrule
+All species & 118,352 & 4.75\% & 4.43\%\\
 \bottomrule
 \end{tabular*}
 \end{data}
-\noindent The combined width decreases by 0.09 percentage points.
-The pion distribution narrows while the proton width changes little.
-The proton result applies to the pion mass assumption used in this run.
-A proton mass hypothesis would require a separate refit.
+\noindent GenFit reduces the combined width by 0.32 percentage points.
+Both species show a narrower distribution overall. For protons below
+\(0.3\unit{GeV}/c\), however, the width increases from \(11.30\%\)
+to \(11.42\%\) across 11,887 pairs.
 
 \example{Measured arc length}
 A short arc gives weak curvature constraints. The GenFit width is
-\(25.4\%\) for lengths of 130--260 mm and \(3.2\%\) for 390--520 mm.
+\(23.8\%\) for lengths of 130--260 mm and \(2.8\%\) for 390--520 mm.
 The shortest tracks can have fractional widths above \(100\%\).
-The aggregate width includes all these tracks. In the lowest
-\(\cos\theta\) bin only one primary was matched, too few to estimate
-a width.
+The aggregate width includes all these tracks. Only one primary was matched in the lowest \(\cos\theta\) bin.
+
+\example{Effect of outlier rejection}
+Including the helix fallback for failed GenFit corrections, the
+overall width fell from \(4.86\%\) to \(4.43\%\). To isolate changes in
+the fit from changes in matching, we also compared the 118,281 primaries
+matched to the same track in both runs. Their width fell from \(4.85\%\)
+to \(4.42\%\).
 
 \newpage
 \subsection{Track purity}\label{sec:purity}
@@ -1081,7 +1105,7 @@ Section~\ref{sec:truth}, define
 \]
 Clusters without a unique owner remain in the denominator. A track
 without a unique winner has undefined purity. Of 124,978 reconstructed
-candidates, 124,933 have a defined purity and 45 have no unique owner.
+candidates, 124,943 have a defined purity and 35 have no unique owner.
 The sample includes secondary particles and split tracks.
 
 \begin{center}
@@ -1094,10 +1118,11 @@ whose selected reconstruction meets each minimum purity. The primary
 match stays fixed as the threshold changes.\par}
 
 \example{Purity of the reconstructed sample}
-The mean purity is \(\mathbf{90.84\%}\) and the median is \(92.11\%\).
-Of candidates with defined purity, \(94.83\%\) have at least \(80\%\)
+After outlier rejection, mean purity rose from \(90.84\%\) to
+\(\mathbf{92.13\%}\). The new median is \(92.31\%\).
+Of candidates with defined purity, \(96.84\%\) have at least \(80\%\)
 purity. The electron vote and cluster vote give different owner assignments
-for 1,646 of the 124,978 candidates (\(1.32\%\)).
+for 608 of the 124,978 candidates (\(0.49\%\)).
 
 \subsubsection{Effect of a purity requirement}
 The following comparison applies a threshold only after truth matching.
@@ -1106,20 +1131,70 @@ It is an MC diagnostic. The standard efficiency uses all primary matches.
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
 \toprule
 Minimum purity & Retained primary matches & Detection efficiency\\ \midrule
-No cut & 118,345 & 81.84\%\\
-80\% & 112,894 & 78.07\%\\
-90\% & 70,825 & 48.98\%\\
-95\% & 30,919 & 21.38\%\\
-100\% & 14,995 & 10.37\%\\
+No cut & 118,357 & 81.84\%\\
+80\% & 115,029 & 79.54\%\\
+90\% & 80,413 & 55.61\%\\
+95\% & 36,780 & 25.43\%\\
+100\% & 18,349 & 12.69\%\\
 \bottomrule
 \end{tabular*}
 \end{data}
-\noindent Requiring 90\% purity reduces the detection efficiency from
-81.84\% to 48.98\%. High purity alone also says little about how much of
-a trajectory was recovered. Cluster efficiency measures the fraction of
-a particle's clusters in the event that belong to the reconstructed track.
-A split trajectory can produce two pure tracks, each with low cluster
-efficiency.
+\noindent Requiring \(90\%\) purity retains 80,413 primary matches,
+up from 70,825 before rejection. This raises the efficiency at that cut
+from \(48.98\%\) to \(55.61\%\).
+\example{How much of the track remains?}
+Cluster efficiency measures the fraction of the owner's clusters
+assigned to a candidate. Among candidates with defined purity, the mean
+cluster efficiency fell from \(95.81\%\) to \(94.38\%\). Rejection removed
+some clusters belonging to the winning particle along with the
+contamination.
+
+\newpage
+\subsection{Proton--pion PID separation}\label{sec:pidsep}
+To evaluate particle identification (PID), we use one matched track per
+primary and label the proton and charged pion samples by their simulated
+identities. Both pion charges enter the same sample. The tracker estimates
+\(dE/dx\) by dividing the energy of the retained clusters by the fitted
+track length. We bin tracks by GenFit momentum, using the helix momentum
+if the correction fails.
+
+For each momentum bin, let \(m_s\) and \(w_s\) denote the center and
+width of the measured \(dE/dx\) distribution for species \(s\).
+The separation power is the distance between the two centers in units
+of the average width,
+\[
+ S_{p\pi}=\frac{|m_p-m_\pi|}{(w_p+w_\pi)/2}.
+\]
+The first estimate uses the mean and sample standard deviation.
+The second uses the median and the central half-width
+\(\sigma_{68}=(Q_{84\%}-Q_{16\%})/2\), which limits the influence of
+large energy deposits.
+
+\begin{center}
+\includegraphics[width=.99\linewidth]{MixedPID.pdf}
+\end{center}
+\noindent{\small Left, the median and central 68\% of the measured
+\(dE/dx\) in each \(50\unit{MeV}/c\) bin. Right, the separation power
+requires at least ten matches of each species and a positive average
+width. Horizontal bars span the bin. Vertical bars give the central
+68\% of 300 bootstrap estimates, resampling each species separately.\par}
+
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Fitted momentum (\(\mathrm{GeV}/c\)) & Mean and standard deviation & Median and \(\sigma_{68}\)\\ \midrule
+0.25--0.30 & 5.34 & 9.05\\
+0.50--0.55 & 3.24 & 6.76\\
+0.80--0.85 & 2.06 & 3.63\\
+0.95--1.00 & 1.77 & 2.82\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent The bands approach each other as momentum increases.
+At \(0.50\)--\(0.55\unit{GeV}/c\), outlier rejection increased the
+mean-based separation from 2.59 to 3.24 and the median-based estimate
+from 5.63 to 6.76. Long tails broaden the standard deviations.
+Neither estimate is a misidentification probability.
 
 \section*{Acknowledgements}
 \addcontentsline{toc}{section}{Acknowledgements}
@@ -1140,23 +1215,11 @@ draft this guide.
 \code{TPCTrack} reads pad hits and writes one entry in the tracked
 ROOT tree for each input event, including empty events.
 
-\begin{data}
-\begin{tabularx}{\linewidth}{@{}l l X@{}}
-\toprule
-Setting in \code{tracking.param} & Default & Effect when enabled \\ \midrule
-\code{SecondarySearch} & On & Find new tracks with a free circle center
-(Section~\ref{sec:secondary}).\\
-\code{BadClusterRemoval} & On & Remove outliers above \code{MaxClusterPull} (default 4).\\
-\code{PropagationSearch} & Off & Add free clusters to fitted tracks and refit
-(Section~\ref{sec:recovery}).\\
-\code{EnergyLossCorrection} & \code{genfit} & Select \code{genfit}, \code{kalman} or \code{off}
-(Appendix~\ref{sec:genfitrun}).\\
-\bottomrule
-\end{tabularx}
-\end{data}
+See Appendix~\ref{sec:parameters} for the parameter files and their defaults.
 
 \example{Run from \code{Analyzer/}}
-Export the geometry once (page~\pageref{sec:genfitrun}) before tracking.
+The bundled geometry matches the full pad-layer sample. For a different
+detector, see Appendix~\ref{sec:genfitrun}.
 \begin{flushleft}\small
 \verb|cmake -S . -B build -DCMAKE_BUILD_TYPE=Release|\\
 \verb|cmake --build build --parallel|\\
@@ -1194,18 +1257,156 @@ the saved tracks unchanged.
 \src{TPCHitCluster.cc, TPCHitClustering.cc, DisplayClusters.C}
 
 \example{Evaluate the mixed sample from Section~\ref{sec:performance}}
-The reference run used \code{param/mixed.conf} and generator seed 345315.
-Set \code{BadClusterRemoval} and \code{PropagationSearch} to \code{false}
-when tracking this sample. From \code{Analyzer/}, run
+The reference uses \code{param/mixed.conf}, seed 345315 and cluster voting.
+For an existing sample tracked without removal or assignment, run the
+following from \code{Analyzer/}. For a fresh run with the current defaults,
+skip the refit and pass the tracking output directly to \code{TPCPerformance}.
 \begin{Verbatim}[fontsize=\footnotesize]
-bin/TPCPerformance out/TPCTrack/mixed_tracked.root -o mixed_check.root \
-  --set PERFORMANCE.Policy=cluster
+bin/RefitTPC out/TPCTrack/mixed_tracked.root -o mixed_removal.root
+bin/TPCPerformance out/RefitTPC/mixed_removal.root -o mixed_removal.root
 \end{Verbatim}
-\noindent In \code{out/TPCPerformance/mixed\_check.root}, use
+\noindent In \code{out/TPCPerformance/mixed\_removal.root}, use
 \code{primaries} for efficiency and paired resolutions and \code{tracks}
 for the full purity distribution. For the threshold scan, count
 \code{primaries} with \code{recoIndex>=0} and \code{trackPurity} at or
-above each cut. Divide by all rows in \code{primaries}.
+above each cut. Divide by all rows in \code{primaries}. The graphs
+\code{pidSeparationVsPFit} and \code{pidSeparation68VsPFit} give the two
+estimates in Section~\ref{sec:pidsep}.
+
+\newpage
+\subsection{Analyzer parameters}\label{sec:parameters}
+The Analyzer reads \code{Analyzer/param/default.conf} at startup. Each
+line after the header maps a section to a file, for example
+\code{TRACKING tracking.param}. Each file contains one key and value per
+line. Edit these files to change the defaults without recompiling.
+
+\example{From \code{Analyzer/}}
+Use \code{-c} to select a manifest and repeat \verb|--set SECTION.Key=value|
+to override individual settings for one run. This command checks the
+settings without processing events.
+\begin{Verbatim}[fontsize=\footnotesize]
+bin/TPCTrack -c param/default.conf --check-config \
+  --set TRACKING.Method=following --set TRACKING.SecondarySearch=false
+\end{Verbatim}
+\noindent This selects track following alone. Leaving \code{SecondarySearch}
+enabled would still run the unconstrained Hough search on unused clusters.
+
+\subsubsection{Pad hits, pattern recognition and fitting}
+\noindent Use \code{TRACKING} for the keys in \code{tracking.param}.
+The simulation first groups charge into pad hits using
+\code{TPCClusterZInterval}. The Analyzer then links neighboring pad hits
+on the same layer using the following settings.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+Parameter & Default & Meaning \\ \midrule
+\code{Source} & \code{auto} & Prefer \code{SmearedTPC} and fall back to
+\code{TPC}. Select \code{smeared} or \code{unsmeared} to require one source.\\
+\code{MaxZSpan} & 15 mm & Maximum \(|\Delta z|\) per link. A chain of links can
+span a larger distance.\\
+\code{CrossSectors} & \code{true} & Link adjacent pads across sector boundaries.\\
+\code{Method} & \code{hybrid} & Combine \code{following} and beam-axis
+\code{hough} candidates, or select either method alone.\\
+\code{Workers} & 10 & Maximum number of concurrent event workers. GenFit
+runs serially.\\
+\code{SecondarySearch} & \code{true} & Search free clusters for tracks with
+an unconstrained circle center (Section~\ref{sec:secondary}).\\
+\code{AdaptiveResolution} & \code{true} & Update the helix fit uncertainties
+using the track angles and drift distance.\\
+\code{Resolution} & 1 & Scale both adaptive widths by this factor.
+With adaptive fitting off, use this fixed width in mm.\\
+\code{ReadoutZ} & \(-600\) mm & Readout plane used to calculate the drift distance.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent In \code{field.param}, set \code{FIELD.Bz} to the signed axial field
+in tesla. Its default is \(+1\unit{T}\). Match the simulation polarity and
+magnitude. The field must be nonzero.
+
+\subsubsection{Cluster selection and refit}
+\noindent The two switches in \code{TRACKING} are independent. If both are
+enabled, removal precedes assignment (Section~\ref{sec:recovery}).
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+Parameter & Default & Meaning \\ \midrule
+\code{BadClusterRemoval} & \code{true} & Remove outliers one at a time and refit.\\
+\code{MaxClusterPull} & 4 & Reject a cluster when its combined pull
+\(\sqrt{P_{xy}^2+P_z^2}\) exceeds this value.\\
+\code{PropagationSearch} & \code{false} & Assign compatible free clusters and refit.\\
+\code{Extension} & 400 mm & Search this far along the helix beyond each end.\\
+\code{XYTolerance} & 7 mm & Maximum transverse matching distance.\\
+\code{ZTolerance} & 12 mm & Maximum longitudinal matching distance.\\
+\code{IncludeAssigned} & \code{false} & Include assigned clusters in the
+\code{PropagateTPC} diagnostic report only.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+
+\newpage
+\subsubsection{Momentum correction and geometry}
+\noindent The remaining \code{TRACKING} settings select one correction per run.
+If the correction fails, the helix momentum remains available.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Parameter & Default & Meaning \\ \midrule
+\code{EnergyLossCorrection} & \code{genfit} & Use GenFit with detector materials,
+\code{kalman} for the P20 filter, or \code{off} for the helix alone.\\
+\code{MassGeV} & 0 & P20 filter only. Zero selects a pion or proton using
+\(dE/dx\). A positive value fixes the mass in \(\mathrm{GeV}/c^2\).\\
+\code{GenfitAbsPdg} & 211 & Choose a pion (211) or proton (2212).
+The field and curvature determine the charge sign.\\
+\code{GenfitCovariance} & \code{cluster} & Use the stored cluster covariance,
+including the \(xy\) term. With \code{adaptive}, scale the track-dependent
+widths by \code{Resolution}. With \code{constant}, use \code{Resolution}
+in mm for each axis.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent \code{GenfitGeometry} defaults to \code{../../param/Geometry/LAMPSGeometry.root}.
+Relative paths in the configuration start at the manifest directory.
+Paths given with \verb|--set| start at the working directory
+(Appendix~\ref{sec:genfitrun}). Both \code{TPCTrack} and \code{RefitTPC} use
+this setting for GenFit. Select the geometry that matches the simulation.
+The path in the ROOT file records which geometry the run used.
+
+\subsubsection{Display, performance and cascade reconstruction}
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Parameter & Default & Meaning \\ \midrule
+\multicolumn{3}{@{}l}{\code{DISPLAY} in \code{display.param}}\\
+\code{Entry} & 0 & First event to display, counting from zero.\\
+\code{Track} & 0 & Reconstructed track index starting at zero.
+\code{HitDisplay} uses a Geant4 track ID, with 0 for automatic selection.\\
+\code{Cluster} & \(-1\) & Open the global cluster view. A nonnegative
+index selects a cluster for inspection.\\
+\code{Condition} & \code{all} & In \code{EventDisplay}, browse all events or filter
+with \code{ambiguous}, \code{disagree} or a quoted ROOT expression.\\
+\code{X}, \code{Y}, \code{Z} & \(10, 200, -300\) & Query point in mm for \code{PadLookup}.\\
+\midrule
+\multicolumn{3}{@{}l}{\code{PERFORMANCE} in \code{performance.param}}\\
+\code{Policy} & \code{cluster} & Count one vote per cluster owner in
+\code{TPCPerformance}. Use \code{electron} to count all electron votes.\\
+\code{Stride} & 25 & \code{TPCPositionResolution} samples one in 25 eligible
+clusters on average. Set to 1 for all clusters.\\
+\code{MaxEvents} & 0 & Event limit for the resolution study. Zero uses all entries.\\
+\code{DiffusionT} & 0.120 & Transverse diffusion reference in \(\mathrm{mm}/\sqrt{\mathrm{cm}}\) for the study.\\
+\code{DiffusionL} & 0.300 & Longitudinal diffusion reference in the same units.\\
+\midrule
+\multicolumn{3}{@{}l}{\code{XI} in \code{xi.param}}\\
+\code{MaxDca} & 10 mm & Maximum distance of closest approach at a decay vertex.\\
+\code{LambdaWindow} & \(0.015\unit{GeV}/c^2\) & Mass half-width for \(\Lambda\) candidates.\\
+\code{XiWindow} & \(0.025\unit{GeV}/c^2\) & Mass half-width for each \(\Xi\) in a pair.\\
+\code{PidScale} & 0.80 & Scale the expected P20 \(dE/dx\) before comparing species.\\
+\code{PidAmbiguity} & 0.25 & Keep both species when the absolute log residuals
+for pion and proton differ by at most this amount.\\
+\code{BaryonSearch} & 100 mm & Forward limit for retrying a failed
+\(\Lambda\) vertex along the baryon track. Zero disables the retry.\\
+\bottomrule
+\end{tabularx}
+\end{data}
 
 \newpage
 \subsection{Track parameters and cluster membership}
@@ -1604,14 +1805,17 @@ Start in the repository root with a built \code{LAMPSMC}. This example uses
 a pion sample at \code{build/Out/pions.root} generated with
 \code{param/tpc-sampling.conf}. The build requires Eigen3 and ROOT with Geom and Eve.
 
-\example{1. Build the tracker and export the detector}
-Use the same configuration as the simulation. The exporter writes the
-material geometry with distances in cm and exits before generating events. Skip the export if the matching geometry already exists.
+\example{1. Build and check the tracker}
+The tracker reads the material geometry in cm from
+\code{param/Geometry/LAMPSGeometry.root}. If you modified the detector,
+export a new file with your simulation configuration and use it in step 2.
 \begin{Verbatim}[fontsize=\footnotesize]
 cmake -S Analyzer -B Analyzer/build -DCMAKE_BUILD_TYPE=Release \
   -DLAMPS_WITH_GENFIT=ON
 cmake --build Analyzer/build --target TPCTrack TPCPerformance --parallel
-build/LAMPSMC -c param/tpc-sampling.conf --export-geometry build/LAMPSGeometry.root
+Analyzer/bin/TPCTrack --check-config
+# Only for a modified detector
+# build/LAMPSMC -c param/custom.conf --export-geometry build/custom.root
 \end{Verbatim}
 
 If you need a new sample, use an unused output name and run the following
@@ -1628,7 +1832,7 @@ each run. The tracker places it under \code{Analyzer/out/TPCTrack/}.
 \begin{Verbatim}[fontsize=\footnotesize]
 Analyzer/bin/TPCTrack build/Out/pions.root -o pions_genfit.root \
   --set FIELD.Bz=1.0 --set TRACKING.EnergyLossCorrection=genfit \
-  --set TRACKING.GenfitGeometry=build/LAMPSGeometry.root \
+  --set TRACKING.GenfitGeometry=param/Geometry/LAMPSGeometry.root \
   --set TRACKING.GenfitCovariance=cluster --set TRACKING.GenfitAbsPdg=211
 \end{Verbatim}
 \noindent For repeated runs, edit \code{Analyzer/param/tracking.param}.
@@ -1760,7 +1964,8 @@ Use the geometry from page~\pageref{sec:genfitrun}. The example links
 cmake -S docs/LAMPSTPCTracking/examples -B build/genfit-example \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build/genfit-example --target GenfitExample --parallel
-build/genfit-example/GenfitExample build/LAMPSGeometry.root build/Out/pions.root
+build/genfit-example/GenfitExample param/Geometry/LAMPSGeometry.root \
+  build/Out/pions.root
 \end{Verbatim}
 
 \example{Initialize before the event loop}
@@ -1991,11 +2196,10 @@ of 0.01. Missing values and exact equality enter neither group.
 \end{enumerate}
 
 \example{Mixed proton and pion sample}
-The reference sample contains 10,000 simulated events at
-\(1\unit{T}\). This run used hybrid recognition, secondary Hough, adaptive
-resolution and automatic mass selection. Cluster recovery was off. Of 124,960 fitted tracks,
-124,956 received a valid correction. Four retained the helix momentum.
-Both columns use the same 118,345 matched primaries out of 144,612
+We ran the P20 filter with automatic mass selection on the refitted
+tracks from Section~\ref{sec:performance}. Of 124,960 fitted tracks,
+124,958 received a valid correction. Two retained the helix momentum.
+Both columns use the same 118,357 matched primaries out of 144,612
 generated charged primaries (81.84\%).
 \begin{data}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
@@ -2003,15 +2207,15 @@ generated charged primaries (81.84\%).
  & & \multicolumn{2}{c}{Momentum resolution}\\
 \cmidrule(lr){3-4}
 Sample & Matches & Helix & With correction \\ \midrule
-All matched primaries & 118,345 & 4.95\% & 4.81\%\\
-Charged pions & 59,186 & 3.93\% & 3.94\%\\
-Protons & 59,159 & 6.15\% & 5.75\%\\
-Protons with \(p_{\rm gen}<0.3\unit{GeV}/c\) & 11,891 & 11.69\% & 8.73\%\\
+All matched primaries & 118,357 & 4.75\% & 4.59\%\\
+Charged pions & 59,195 & 3.74\% & 3.75\%\\
+Protons & 59,162 & 5.93\% & 5.52\%\\
+Protons with \(p_{\rm gen}<0.3\unit{GeV}/c\) & 11,890 & 11.31\% & 8.75\%\\
 \bottomrule
 \end{tabular*}
 \end{data}
 \noindent The largest change in this sample occurs for low-momentum
-protons. Their median bias shifts from \(-5.60\%\) to \(-4.51\%\).
+protons. Their median bias shifts from \(-5.65\%\) to \(-4.55\%\).
 The pion width changes by only 0.01 percentage point. The comparison
 includes both Kalman reweighting and mean energy loss, so it measures
 their combined effect.

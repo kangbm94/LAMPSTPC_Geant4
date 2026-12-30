@@ -329,7 +329,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
     fs::create_directories(figures,ec);
     if (ec) return "Cannot create "+figures.string()+": "+ec.message();
     std::vector<std::string> figureSuffixes = {"_generator.png","_efficiency.png","_resolution.png","_dedx.png",
-                                             "_fit_quality.png","_resolution_pvalue.png"};
+                                             "_pid_separation.png","_fit_quality.png","_resolution_pvalue.png"};
     if (fit.HasGenfit()) figureSuffixes.push_back("_resolution_genfit.png");
     for (const auto& suffix : figureSuffixes)
         if (fs::exists(figureStem+suffix)) return "Output already exists: "+figureStem+suffix;

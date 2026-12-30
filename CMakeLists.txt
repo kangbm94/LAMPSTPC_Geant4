@@ -29,7 +29,7 @@ ${dataset_entries}};
 ")
 target_include_directories(LAMPSMC PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
-foreach(script IN ITEMS run.mac vis.mac gui.mac)
+foreach(script IN ITEMS run.mac vis.mac gui.mac ExportLAMPSGeometry.C)
   configure_file("${script}" "${script}" COPYONLY)
 endforeach()
 

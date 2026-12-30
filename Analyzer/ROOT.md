@@ -300,6 +300,23 @@ Lines show the [Bethe–Bloch mean energy loss](https://pdg.lbl.gov/2023/reviews
 
 The `primaries.dEdx` branch copies `trackdEdx` from the selected reconstructed track in eV/mm and is NaN for misses. The plots multiply that value by 0.01 to obtain keV/cm and use logarithmically spaced bins. This is the total assigned cluster energy divided by the measured 3D helix length. It includes gaps between clusters and has no truncation or endpoint correction.
 
+### Proton–pion PID separation
+
+Use a mixed sample to measure how well dE/dx distinguishes protons from charged pions. The figure `figs/<stem>_pid_separation.png` uses one selected match per generated primary. The generated PDG code labels the species (2212 or ±211). The measurement uses each track's reconstructed dE/dx and fitted momentum `pFit`.
+
+The left panel shows the median dE/dx and the 16th to 84th percentiles for each species. The right panel shows the distance between band centers divided by their average width in each fitted momentum bin.
+
+| ROOT graph | Center | Width |
+|---|---|---|
+| `pidSeparationVsPFit` | Mean | Sample standard deviation |
+| `pidSeparation68VsPFit` | Median | Half the 16th to 84th percentile range |
+
+Both use `S = 2 |center_p − center_π| / (width_p + width_π)`. Larger values mean better separation. Long tails affect the mean and standard deviation more strongly. Neither curve directly measures the probability of a PID mistake.
+
+The 24 equal bins span the fitted momentum range of the dE/dx plot. Each band requires at least ten finite, positive dE/dx measurements per bin. Separation requires both bands and a positive average width. Horizontal bars on the right span the bin. Vertical bars show the central 68% of 300 bootstrap estimates, resampling each species separately.
+
+The performance ROOT file also stores `pidSeparationCanvas`, the two band graphs `pidMedianPion` and `pidMedianProton`, and the histograms `pidCountsPion` and `pidCountsProton`, including overflow.
+
 ### Generator distributions
 
 `TPCPerformance` saves `Analyzer/out/TPCPerformance/figs/<stem>_generator.png` and

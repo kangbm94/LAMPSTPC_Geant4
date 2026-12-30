@@ -2,7 +2,7 @@
 
 Use the compiled programs in `bin/` to reconstruct TPC tracks, display events and measure performance.
 
-The [tracking manual](../docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf) describes the algorithms and performance studies in detail. Appendix A covers tracker usage and ROOT output. Appendix B covers configuration, classes and APIs. See the [ROOT reference](ROOT.md) for macros and branch definitions.
+The [tracking manual](../docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf) describes the algorithms and performance studies in detail. Appendix A covers tracker usage, parameter defaults and ROOT output. Appendix B covers classes and APIs. See the [ROOT reference](ROOT.md) for macros and branch definitions.
 
 ## Build
 
@@ -13,11 +13,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-GenFit needs a geometry file matching the simulated events. For the [example samples](../README.md#2-how-to-execute), run this once if you have not already exported the geometry.
-
-```sh
-../build/LAMPSMC -c ../param/tpc-sampling.conf --export-geometry ../build/LAMPSGeometry.root
-```
+For GenFit, `TPCTrack` and `RefitTPC` read `GenfitGeometry` from [tracking.param](param/tracking.param). The [bundled geometry](../param/Geometry/LAMPSGeometry.root) matches full pad-layer samples. For a different detector, export the matching geometry with `LAMPSMC --export-geometry` and update the parameter or use `--set TRACKING.GenfitGeometry=FILE`.
 
 To build without GenFit, add `-DLAMPS_WITH_GENFIT=OFF` to the first CMake command and set `EnergyLossCorrection` to `kalman` or `off` in [tracking.param](param/tracking.param). These modes skip geometry export.
 
@@ -45,7 +41,7 @@ bin/TPCPerformance out/TPCTrack/mixed_tracked.root
 | `HitDisplay` | Compare raw and smeared Geant4 hits. Use `--track` with a Geant4 ID. |
 | `ClusterDisplay` | Select a cluster and inspect its pad hits and Z separations. |
 | `PadLookup` | Explore the pad plane without an input file. |
-| `TPCPerformance` | Measure efficiency, momentum resolution and purity from tracked MC events. |
+| `TPCPerformance` | Measure efficiency, momentum resolution, purity and [proton–pion PID separation](ROOT.md#protonpion-pid-separation) from tracked MC events. |
 | `TPCPositionResolution` | Estimate cluster resolution from tracks and an optional refit. |
 | `CheckTPCDiffusion` | Check electron diffusion in the Geant4 file. |
 | `PropagateTPC` | Find clusters near a fitted track selected by `--entry` and `--track`. |

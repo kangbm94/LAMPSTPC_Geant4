@@ -44,7 +44,7 @@ void TPCTrack(const Run& r)
     manager.energyLoss.enabled=p.energyLoss=="kalman";
     manager.energyLoss.bz=p.bz;
     manager.energyLoss.massGeV=p.mass;
-    manager.genfit=p.genfit;
+    if (p.energyLoss=="genfit") manager.genfit=p.genfit;
     if (!r.interactive) {
         manager.Run(r.input,r.output,p.source);
         return;

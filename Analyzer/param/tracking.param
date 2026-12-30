@@ -24,7 +24,7 @@ IncludeAssigned       false     # PropagateTPC only
 EnergyLossCorrection  genfit    # genfit (TGeo), kalman (P20) or off
 MassGeV               0         # kalman only, 0 chooses pion/proton from dE/dx
 
-# GenFit only. Export the matching geometry with LAMPSMC --export-geometry.
-GenfitGeometry       ../../build/LAMPSGeometry.root    # relative to the manifest, or cwd for --set
+# TPCTrack and RefitTPC use this geometry for GenFit. It matches the full pad layers.
+GenfitGeometry       ../../param/Geometry/LAMPSGeometry.root    # relative to the manifest, or cwd for --set
 GenfitCovariance     cluster  # cluster, adaptive or constant
 GenfitAbsPdg         211      # 211 pion, 2212 proton. Charge follows curvature.

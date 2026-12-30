@@ -9,10 +9,15 @@ try {
     if (argc!=2) return 1;
     gROOT->SetBatch(true);
     analyzer::AnalyzerParameterManager p{};
+    namespace fs=std::filesystem;
+    const auto bundled=fs::absolute(fs::path(argv[1]).parent_path()/
+                                   "../../param/Geometry/LAMPSGeometry.root").lexically_normal();
     for (const std::string mode : {"genfit","kalman","off"}) {
         p.Load(argv[1],{{"TRACKING.EnergyLossCorrection",mode}});
-        if (p.energyLoss!=mode || (mode=="genfit")!=(!p.genfit.geometry.empty())) return 7;
+        if (p.energyLoss!=mode || p.genfit.geometry!=bundled.string()) return 7;
     }
+    p.Load(argv[1],{{"TRACKING.EnergyLossCorrection","off"},{"TRACKING.GenfitGeometry","custom.root"}});
+    if (p.genfit.geometry!=fs::absolute("custom.root").string()) return 9;
     if (!p.removal.enabled || p.recover || p.removal.maxPull!=4.) return 8;
     p.Load(argv[1],{{"TRACKING.Workers","3"},{"TRACKING.EnergyLossCorrection","true"},
                     {"TRACKING.BadClusterRemoval","false"},{"TRACKING.MaxClusterPull","5.5"},

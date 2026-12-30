@@ -1,0 +1,124 @@
+% Build with pdflatex ResolutionAngles.tex in the figures directory.
+\documentclass[11pt,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,tikz}
+\usetikzlibrary{arrows.meta,calc}
+\definecolor{ink}{HTML}{213F59}
+\definecolor{guide}{HTML}{647684}
+\definecolor{padline}{HTML}{8AA3AF}
+\definecolor{transverseColor}{HTML}{31722D}
+\definecolor{tangentColor}{HTML}{B24D1D}
+\definecolor{shifted}{HTML}{D23820}
+\begin{document}
+\begin{tikzpicture}[
+  >={Stealth[length=2.3mm,width=1.65mm]},line cap=round,line join=round,
+  every node/.style={font=\small,text=ink,inner sep=2pt},
+  head/.style={font=\small\bfseries,anchor=west},
+  axis/.style={->,draw=guide,line width=.7pt},
+  normal/.style={->,draw=ink,line width=1.1pt},
+  transverse/.style={->,draw=transverseColor,line width=1.35pt},
+  tangent/.style={->,draw=tangentColor,line width=1.35pt},
+  drop/.style={draw=guide,dotted,line width=.84pt},
+  project/.style={draw=guide,densely dashed,line width=.7pt},
+  incidence/.style={draw=transverseColor,line width=1pt},
+  dip/.style={draw=shifted,line width=1pt},
+  pads/.style={draw=padline,line width=.52pt,fill=padline!10}]
+% Local orthogonal basis n (radial), v (along row), z. The main view
+% projects the same incidence and dip as the two orthogonal views.
+\def\inc{40}
+\def\dipang{35}
+\pgfmathsetmacro{\ct}{cos(\inc)}
+\pgfmathsetmacro{\st}{sin(\inc)}
+\pgfmathsetmacro{\slope}{tan(\dipang)}
+% Orthographic view at 26 degrees elevation, azimuth 56 degrees.
+\tikzset{localview/.style={x={(0.559193cm,-0.36343cm)},y={(0.829038cm,0.24513cm)},z={(0cm,0.898794cm)}}}
+\node[head] at (-3.95,4.13) {Track at a pad layer};
+\begin{scope}[shift={(0,.87)},localview]
+  % The local transverse plane passes through Q. The pads lie below it.
+  \def\padZ{-2.35}
+  \coordinate (foot) at (0,0,\padZ);
+  \coordinate (Q) at (0,0,0);
+  \coordinate (O) at (-4.4,0,0);
+  % Keep the same vector at the helix and at the pad-plane projection.
+  \def\len{4.65}
+  \coordinate (P) at ({\len*\ct},{\len*\st},{\len*\slope});
+  \coordinate (copyP) at ($(P)+(foot)-(Q)$);
+  \coordinate (T) at ({\len*\ct},{\len*\st},\padZ);
+  \coordinate (N) at (4.38,0,\padZ);
+  \draw[axis] (O) -- ++({1.8*cos(-68)},{1.8*sin(-68)},0) node[below] {$x$};
+  \draw[axis] (O) -- ++({1.55*cos(22)},{1.55*sin(22)},0) node[right] {$y$};
+  \draw[axis] (O) -- ++(0,0,1.16) node[above] {$z$};
+  \node[anchor=east,xshift=-3pt] at (O) {TPC axis};
+  \fill[ink] (O) circle (1.6pt);
+  \begin{scope}[shift={(foot)}]
+    \foreach \j in {-2,-1,0,1,2}{
+      \draw[pads] (-2.12,{\j*.86-.38}) -- (1.32,{\j*.86-.38}) -- (1.32,{\j*.86+.38}) -- (-2.12,{\j*.86+.38}) -- cycle;
+    }
+    \filldraw[fill=transverseColor!11,draw=transverseColor!65] (-2.12,-.38) -- (1.32,-.38) -- (1.32,.38) -- (-2.12,.38) -- cycle;
+    \draw[guide,thin] (1.32,-1.84) -- ++(0,0,-.38) coordinate (lead);
+  \end{scope}
+  \draw[project] (O)--(Q);
+  \draw[drop] (P)--(copyP);
+  \draw[project] (copyP)--(T);
+  \fill[shifted,opacity=.075] (foot)--(T)--(copyP)--cycle;
+  % Both angle sectors share the point on the readout plane.
+  \begin{scope}[shift={(foot)}]
+    \fill[transverseColor,opacity=.12] (0,0)--plot[domain=0:\inc,samples=24,variable=\a] ({2.5*cos(\a)},{2.5*sin(\a)})--cycle;
+    \draw[incidence] plot[domain=0:\inc,samples=24,variable=\a] ({2.5*cos(\a)},{2.5*sin(\a)});
+    \node[text=transverseColor,font=\large] at ({3.15*cos(\inc/2)},{3.15*sin(\inc/2)}) {$\alpha_i$};
+    \draw[dip] plot[domain=0:\dipang,samples=24,variable=\a]
+       ({2.35*cos(\a)*\ct},{2.35*cos(\a)*\st},{2.35*sin(\a)});
+    \node[text=shifted,font=\large] at ({3*cos(\dipang/2)*\ct},{3*cos(\dipang/2)*\st},{3*sin(\dipang/2)}) {$\lambda$};
+  \end{scope}
+  % Arc length s in xy. At s=0 the derivative is (ct,st,slope).
+  \def\R{1.13}
+  \def\hx#1{\R*(sin(\inc+deg(#1/\R))-\st)}
+  \def\hy#1{\R*(\ct-cos(\inc+deg(#1/\R)))}
+  % Both curves use the same transverse arc. Only their heights differ.
+  \tikzset{track arc/.style={domain=-2.45:2.35,samples=80,variable=\s}}
+  \foreach \s in {-2.45,0,2.35}
+    \draw[drop] ({\hx{\s}},{\hy{\s}},{\s*\slope}) -- ({\hx{\s}},{\hy{\s}},\padZ);
+  \draw[ink,line width=1.15pt,dash pattern=on 2.6pt off 1.8pt] plot[track arc]
+      ({\hx{\s}},{\hy{\s}},\padZ);
+  \draw[normal] (foot)--(N) node[right] {Layer normal $\mathbf n_i$};
+  \draw[transverse] (foot)--(T) node[below,text=transverseColor,xshift=-7pt] {Projection $\mathbf t_i$};
+  \draw[tangent,draw=shifted] (foot)--(copyP);
+  \draw[ink,fill=white,line width=.8pt] (foot) circle (2.1pt);
+  \draw[ink,line width=1.7pt,->] plot[track arc]
+      ({\hx{\s}},{\hy{\s}},{\s*\slope}) coordinate (tip);
+  \draw[tangentColor,dashed,line width=1pt] (Q)--({-2.15*\ct},{-2.15*\st},{-2.15*\slope});
+  \draw[tangent] (Q)--(P) node[above left,text=tangentColor] {Tangent $\mathbf p$};
+  \filldraw[draw=white,line width=.6pt,fill=ink] (Q) circle (2.5pt);
+  \node[above left,fill=white,inner sep=1pt,xshift=-2pt,yshift=2pt] at (Q) {$\mathbf q_i$};
+\end{scope}
+\node[above left,xshift=1pt] at (tip) {Helix};
+\node[anchor=east,xshift=-2pt] at (lead) {Readout pads};
+\draw[padline!65] (5.45,4.24)--(5.45,-2.95);
+% The two views below are unforeshortened.
+\begin{scope}[shift={(6.05,1.43)}]
+  \node[head] at (-.28,2.70) {Incidence in the $xy$ plane};
+  \foreach \j in {-1,0,1}
+    \draw[pads] (-.3,{\j*.49-.22}) rectangle (1,{\j*.49+.22});
+  \filldraw[fill=transverseColor!11,draw=transverseColor!65] (-.3,-.22) rectangle (1,.22);
+  \fill[transverseColor,opacity=.1] (.35,0)--++(1.45,0) arc[start angle=0,end angle=\inc,radius=1.45]--cycle;
+  \draw[normal] (.35,0)--(4.47,0) node[right] {$\mathbf n_i$};
+  \draw[transverse] (.35,0)--++(\inc:3.3) node[right,text=transverseColor] {$\mathbf t_i$};
+  \draw[incidence] (1.8,0) arc[start angle=0,end angle=\inc,radius=1.45];
+  \node[text=transverseColor,font=\large] at ($( .35,0)+(\inc/2:2.03)$) {$\alpha_i$};
+  \fill[ink] (.35,0) circle (1.9pt);
+  \node[below] at (.35,-.74) {$\mathbf q_i$};
+\end{scope}
+\begin{scope}[shift={(6.05,-2.66)}]
+  \node[head] at (-.28,2.56) {Dip in the $(\mathbf t_i,z)$ plane};
+  \draw[axis] (.35,0)--(.35,1.8) node[above] {$z$};
+  \fill[tangentColor,opacity=.09] (.35,0)--(3.1,0)--(3.1,{2.75*\slope})--cycle;
+  \draw[transverse] (.35,0)--(3.1,0) node[midway,below] {$p_T$};
+  \draw[tangent,draw=shifted] (.35,0)--(3.1,{2.75*\slope}) node[right,text=shifted] {$\mathbf p$};
+  \draw[project] (3.1,0)--(3.1,{2.75*\slope}) node[midway,right] {$p_z$};
+  \draw[guide] (2.91,0)--(2.91,.19)--(3.1,.19);
+  \draw[dip] (1.55,0) arc[start angle=0,end angle=\dipang,radius=1.2];
+  \node[text=shifted,font=\large] at ($(.35,0)+(\dipang/2:1.72)$) {$\lambda$};
+  \fill[ink] (.35,0) circle (1.9pt);
+\end{scope}
+\end{tikzpicture}
+\end{document}

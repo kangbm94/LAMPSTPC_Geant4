@@ -58,12 +58,22 @@ The default thin sampling surfaces can produce too little ionization for smeared
 ./LAMPSMC -u qt -f interactive.root   # interactive display
 ```
 
-### TPC tracking, display and performance
+### Export detector geometry for GenFit
 
-Run Analyzer from `build/`. The default GenFit configuration requires the geometry used to generate the events. Export it once for the full pad-layer samples above, then check the tracker configuration.
+After building `LAMPSMC`, run the [ROOT macro](ExportLAMPSGeometry.C) from the project root or `build/`. It calls the Geant4 exporter without generating events.
 
 ```sh
-./LAMPSMC -c param/tpc-sampling.conf --export-geometry LAMPSGeometry.root
+root -l -b -q ExportLAMPSGeometry.C
+root -l -b -q 'ExportLAMPSGeometry.C("myGeometry.root","param/mixed.conf")'
+```
+
+The default uses `param/tpc-sampling.conf` and writes `param/Geometry/LAMPSGeometry.root`. If that file exists, the macro adds a numbered suffix such as `_1.root`. An explicit output filename must be new. To use a new export, set `GenfitGeometry` in [tracking.param](Analyzer/param/tracking.param) or pass `--set TRACKING.GenfitGeometry=FILE` to the Analyzer.
+
+### TPC tracking, display and performance
+
+Run Analyzer from `build/`. GenFit uses the bundled [detector geometry](param/Geometry/LAMPSGeometry.root) for the full pad-layer samples above. Check the tracker configuration before running.
+
+```sh
 Analyzer/bin/TPCTrack --check-config
 ```
 

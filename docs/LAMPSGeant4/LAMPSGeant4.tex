@@ -8,7 +8,7 @@
 \usetikzlibrary{arrows.meta,calc}
 \usepackage[hidelinks]{hyperref}
 \hypersetup{pdftitle={LAMPS Geant4 | Geometry, TPC hits and physics},pdfauthor={Byungmin Kang},
- pdfsubject={Detector geometry, TPC readout, offline clustering and particle transport}}
+ pdfsubject={Detector geometry, TPC readout and particle transport}}
 \setcounter{secnumdepth}{2}
 \setlength{\emergencystretch}{1em}
 \raggedbottom
@@ -53,6 +53,27 @@ ROOT & 6 & \code{Core}, \code{RIO}, \code{Tree}, \code{Hist} and \code{Geom}.\\
 \bottomrule
 \end{tabularx}
 \end{data}
+
+\section*{Export detector geometry for GenFit}
+\noindent After building \code{LAMPSMC}, run the ROOT macro from the project
+root or \code{build/}. It exports the detector geometry and materials for
+GenFit without generating events.
+\begin{flushleft}\small
+\verb|root -l -b -q ExportLAMPSGeometry.C|
+\end{flushleft}
+\noindent The macro reads \code{param/tpc-sampling.conf} and writes
+\code{param/Geometry/LAMPSGeometry.root}. If the file already exists, it
+adds a numbered suffix, starting with \code{LAMPSGeometry\_1.root}.
+
+\smallskip
+\noindent To use the same configuration as your simulation, pass a new
+output filename first and the configuration file second.
+\begin{flushleft}\small
+\verb|root -l -b -q 'ExportLAMPSGeometry.C("myGeometry.root","param/mixed.conf")'|
+\end{flushleft}
+\noindent To use the export for tracking, set \code{GenfitGeometry} in
+\code{Analyzer/param/tracking.param} to the exported file's path relative
+to the Analyzer configuration file, or use an absolute path.
 
 \section*{Acknowledgements}
 \noindent\textbf{Author's contribution.} Byungmin Kang specified the detector
@@ -254,7 +275,7 @@ Geant4 saves both the original and diffused pad-hit collections in the same ROOT
 \draw[flow] (diff)--(smear);
 \end{tikzpicture}
 \end{center}
-\figcap{Both paths group contributions by pad and \(z\). Offline clustering follows in Section~\ref{sec:clusters}.}
+\figcap{The two paths show the pad response before and after diffusion.}
 
 \subsection{RawHit}
 For particles with nonzero charge at the start of a step, the sensitive detector
@@ -302,61 +323,62 @@ The prefix \code{Smeared} selects the diffused collection, for example
 
 \newpage
 \subsection{PadHit}
-A \code{LAMPSTPCHit} represents one longitudinal sample on one pad.
-The same pad can report several hits in an event. The grouping uses
-the pad address and \(z\) coordinate, so deposits from different tracks
-can contribute to one sample.
-\subsubsection{Grouping on a single pad}
-Pad grouping requires a valid pad, finite \(z\) and a
-positive, finite deposit. It sorts contributions by pad and then by increasing
-\(z\). The lowest unused \(z\) on that pad sets \(z_{\min}\).
-The group includes every remaining contribution with
-\(z_i-z_{\min}\leq\Delta z_{\rm pad}\), where \code{TPCClusterZInterval}
-sets \(\Delta z_{\rm pad}\) in mm. The next unused contribution starts a new group.
-\[
-  E_{\rm pad}=\sum_{i\in P}E_i,\qquad
-  z_{\rm pad}=\frac{\sum_{i\in P}E_i z_i}{E_{\rm pad}},\qquad
-  (x_{\rm pad},y_{\rm pad})=\operatorname{centroid}(\text{pad polygon}).
-\]
-\note{Example}{With a \(5\unit{mm}\) interval, deposits at 0, 4 and \(8\unit{mm}\)
-give two pad hits. The first group spans 0 through \(4\unit{mm}\). If its
-deposits are 1 and \(3\unit{keV}\), its energy is \(4\unit{keV}\) and
-its weighted \(z\) is \(3\unit{mm}\). The deposit at \(8\unit{mm}\) starts the second group.}
+A \code{LAMPSTPCHit} records the signal collected on a readout pad.
+The pad address identifies its sector, layer and row. The transverse
+coordinates \((x,y)\) give the center of the pad.
 
 \subsubsection{Single and electron modes}
-As electrons drift upstream, diffusion spreads the charge across the pad plane
-and broadens the distribution of arrival times. LAMPSMC samples random
-displacements in \(x,y,z\) before grouping the charge.
+The two settings of \code{TPCSmearingMode} determine how a raw hit
+contributes to the smeared pad signal.
 
-\noindent
-\term{\code{TPCSmearingMode single}.}
-One displacement moves the entire raw hit. Its energy stays at \(E_i\).
-The displaced hits enter the same pad grouping as the original steps.
+\medskip
+\noindent\term{\code{single}.}
+The simulation draws one displacement for the entire raw hit.
+If the displaced position falls on a pad, that pad receives the full
+energy deposit \(E_i\).
 
-\noindent\term{\code{TPCSmearingMode electrons}.}
-The mean yield is \(\mu_i=E_i/W\), where \(W\) is the mean energy
-per electron--ion pair (\code{TPCWValue}, \(26.5\unit{eV}\) by default).
-The simulation takes \(\lfloor\mu_i\rfloor\) electrons
-and adds one with probability \(\mu_i-\lfloor\mu_i\rfloor\).
-Each electron receives an independent displacement.
-\begin{enumerate}
-\item \term{Smeared raw hit.} A nonempty cloud yields one centroid over all generated
-electrons, including those landing in gaps. It retains the original step energy.
-A zero-yield step has no centroid.
-\item \term{Smeared pad hit.} Individual electrons enter the pad grouping with equal
-weight \(W\). A cloud can feed several pads. For \(n\) accepted electrons,
-\(E_{\rm pad}=nW\) and \(z_{\rm pad}\) is their arithmetic mean.
-\item \raggedright\term{Threshold.} The complete group survives when
-\(n\geq N_{\min}\). Set \(N_{\min}\) with \code{TPCElectronThreshold}. Its default of zero disables this cut.
-Only the smeared electron-mode pad hits use it.
-\end{enumerate}
+\medskip
+\noindent\term{\code{electrons}.}
+A deposit \(E_i\) produces a cloud with mean electron count
+\[
+  \langle N_e\rangle = \frac{E_i}{W},
+\]
+where \(W\) is the mean energy per electron--ion pair
+(\code{TPCWValue}, \(26.5\unit{eV}\) by default). The simulation rounds
+this mean down to an integer and adds one electron with probability
+equal to the fractional part. Each electron diffuses independently
+as it drifts toward the upstream readout plane.
+
+\subsubsection{Charge collection on the pads}
+The landing position of each electron determines which pad collects it.
+Near a pad boundary, electrons from one cloud can reach different pads.
+An electron that lands in a gap contributes no pad signal.
+
 \begin{center}
 \includegraphics[width=.98\linewidth]{figures/ElectronCloud.pdf}
 \end{center}
-\figcap{The track curves to the right as electrons drift downward (\(-z\)). The diamond marks
-the centroid of all 100 electrons, including five outside the pads (crosses).
-The remaining 95 form two pad hits, one \(z\) group per pad. A threshold of 40 electrons
-keeps only pad A if no other deposits contribute.}
+\figcap{The track curves to the right as electrons drift downward (\(-z\)).
+The diamond marks the centroid of all 100 electrons. Pad A collects 65,
+pad B collects 30, and five land outside the pads (crosses).}
+
+\medskip
+\noindent\term{Smeared raw hit.}
+The simulation records the centroid of the full cloud, including electrons
+that miss the pads, and retains the original deposit \(E_i\).
+A step that produces no electrons has no centroid.
+
+\medskip
+\noindent\term{Smeared pad hit.}
+Each collected electron contributes an energy \(W\) to the pad signal.
+For a pad hit with \(n\) electrons, the recorded energy is \(nW\) and
+the longitudinal coordinate is the mean of their \(z\) coordinates.
+
+\medskip
+\noindent\term{Electron threshold.}
+\code{TPCElectronThreshold} sets the minimum electron count for a smeared
+pad hit in electron mode. The default of zero disables the cut.
+In the example above, a threshold of 40 electrons keeps the hit on pad A
+and rejects the hit on pad B.
 \src{LAMPSTPCRawHit.cc, LAMPSTPCHit.cc, LAMPSTPCSD.cc, param/geom.param}
 
 \newpage
@@ -377,8 +399,7 @@ The transverse width applies to each axis separately.
 \term{Longitudinal diffusion.}
 Electrons from the same step can arrive at different times. LAMPSMC represents
 this spread directly as a reconstructed coordinate \(z_i+\delta z\), without
-simulating the drift time. If the electron coordinates on a pad span more
-than the default \(5\unit{mm}\) interval in \(z\), one cloud can produce several pad hits.
+simulating the drift time.
 
 \begin{center}
 \includegraphics[width=.95\linewidth]{figures/ElectronDiffusion.pdf}
@@ -395,7 +416,7 @@ of the full cloud's centroid along axis \(a\) is
 \(60\unit{cm}\). The single-electron widths are \(0.93\unit{mm}\) per
 transverse axis and \(2.32\unit{mm}\) along \(z\). For 100 electrons the
 centroid widths fall to \(0.093\) and \(0.232\unit{mm}\), respectively.
-Pad-hit resolution also depends on pad size, charge sharing and the grouping cuts.
+Pad-hit resolution also depends on pad size and charge sharing between pads.
 
 \term{Checking the simulation.}
 \code{Analyzer/bin/CheckTPCDiffusion} reads the electron-mode Geant4 file.
@@ -415,81 +436,6 @@ M.~Kobayashi, \href{https://arxiv.org/abs/1903.03267}{arXiv:1903.03267},
 on the effective electron count in TPC coordinate measurements.\par}
 
 \newpage
-\subsection{Clustering}\label{sec:clusters}
-Geant4 stops at pad hits. The compiled tracker \code{Analyzer/bin/TPCTrack}
-reads these hits and groups them into clusters.
-By default, the tracker selects smeared pad hits when available and
-falls back to the unsmeared collection. A cluster combines adjacent pads
-on one layer and supplies one spatial measurement for pattern recognition.
-\subsubsection{Clustering algorithm}
-\begin{enumerate}
-\item Sort pad hits by increasing \(z\). On each layer, arrange signed rows
-in circular order and keep the latest hit on each pad.
-\item Compare each new hit with the latest hit on the same pad and each
-adjacent pad. Join pairs with \(|z_i-z_j|\leq\Delta z_C\).
-The default inclusive limit is \(15\unit{mm}\) per pair.
-\item Merge any groups connected by a new hit. An empty column, physical
-gap or disabled sector crossing blocks a direct link.
-\item Compute the energy-weighted position of each connected group.
-An isolated hit forms its own cluster.
-\end{enumerate}
-
-\begin{center}
-\begin{tikzpicture}[x=1cm,y=1cm]
-\foreach \i/\row/\z/\e in {0/+10/--/0,1/+11/10/1,2/+12/14/2,3/-12/22/1,4/-11/29/3,5/-10/--/0}{
- \pgfmathsetmacro{\xx}{(\i-2.5)*2.15}
- \ifnum\e>0\def\shade{teal!16}\else\def\shade{pale}\fi
- \filldraw[draw=rulegray,fill=\shade] (\xx-1.045,0) rectangle (\xx+1.045,1.04);
- \node[tag] at (\xx,1.39) {Row \row};
- \ifnum\e>0
- \node[txt] at (\xx,.52) {\z\,mm};
- \else
- \node[txt,text=black] at (\xx,.52) {empty};
- \fi
-}
-\draw[muted,dashed] (0,-.07)--(0,2.15);
-\node[tag] at (-3.22,1.99) {Sector 8};
-\node[tag] at (3.22,1.99) {Sector 1};
-\draw[teal,thick] (-4.27,-.12)--(-4.27,-.28)--(4.27,-.28)--(4.27,-.12);
-\node[txt,text=black] at (0,-.6) {\textbf{One cluster}\quad span \(19\unit{mm}\)};
-\end{tikzpicture}
-\end{center}
-\figcap{Layer 0 at the sector 8--1 boundary. The entries are pad-hit \(z\) values.
-Successive neighbors differ by \(4\), \(8\) and \(7\unit{mm}\). All four hits
-join even though the endpoints differ by \(19\unit{mm}\).}
-
-With cross-sector clustering enabled, a link can pass from the last positive row
-of one sector to the first negative edge row of the next. The missing central
-columns of layers 38--41 still block links. For pad positions \(\mathbf r_j\)
-and energies \(E_j\), the cluster records
-\[
- E_C=\sum_{j\in C}E_j,\qquad
- \mathbf r_C=\frac{1}{E_C}\sum_{j\in C}E_j\,\mathbf r_j .
-\]
-\subsubsection{Which interval applies?}
-\begin{data}
-\begin{tabularx}{\linewidth}{@{}Xll@{}}
-\toprule
-\multicolumn{1}{@{}l}{\term{Configuration or stage}} & \term{Sampling} & \term{\(z\) limit}\\ \midrule
-Source \code{param/geom.param} & Thin surfaces & \(5\unit{mm}\) per pad\\
-Source \code{param/tpc-sampling.param} & \(10\unit{mm}\) layers & \(5\unit{mm}\) per pad\\
-Tracking default \code{MaxZSpan} & Same or adjacent pads & \(15\unit{mm}\) per pair\\
-\bottomrule
-\end{tabularx}
-\end{data}
-CMake links \code{build/param} to \code{param}. The manifest \code{param/config.conf} selects the
-\code{GEOM} file relative to the configuration directory. From \code{build}, run
-\verb|./LAMPSMC --check-config| to verify the active settings. The clustering
-cut applies to pairs of pad-hit centroids. It cannot split an existing pad hit.
-
-\term{Reconstruction example.} From \code{build}, run
-\verb|Analyzer/bin/TPCTrack Out/pions.root|.
-The default settings use smeared hits when available and allow cross-sector
-clustering with a \(15\unit{mm}\) pair cut. The output file
-\code{Analyzer/out/TPCTrack/pions\_tracked.root} must not already exist.
-\src{Analyzer/exe/Displays.cc, Analyzer/src/TPCHitClustering.cc, Analyzer/src/TPCHitCluster.cc}
-
-\newpage
 \section{Physics}
 \subsection{Primary particles and decays}
 \code{LAMPSPrimaryGenerator} supplies the primary particles. The \code{pion},
@@ -499,16 +445,19 @@ with momenta from \(0.1\) to \(1\unit{GeV}/c\). The \code{single} mode emits one
 overrides the selected mode. The generator reads the charged fragments,
 skips entries with \(Z=0\) and adds a random number of positive pions.
 
-In \code{xi} mode the generator creates an unpolarized
-\(\Xi^-\overline{\Xi}^{+}\) pair at rest in the laboratory. Each hyperon has
-momentum \(1\unit{GeV}/c\). The two momenta point in opposite directions
-along an isotropically sampled axis. Geant4 samples the decay positions and
-channels. The charged cascade used for tracking studies is
+The \code{xi} mode tests the reconstruction of secondary tracks that do
+not cross the beam axis. At the target, the generator creates an unpolarized
+\(\Xi^-\overline{\Xi}^{+}\) pair with equal and opposite momenta of
+\(1\unit{GeV}/c\) along an isotropically sampled axis. Geant4 samples
+the decay positions and channels. One charged decay chain is
 \[
   \Xi^- \longrightarrow \Lambda + \pi^-,
   \qquad \Lambda \longrightarrow p + \pi^- ,
 \]
 with the charge-conjugate chain for \(\overline{\Xi}^{+}\).
+When the \(\Lambda\) decays in flight away from the beam axis, the proton
+and pion start at a displaced vertex. A track search that requires a
+beam-axis crossing can therefore miss either daughter.
 The simulation also keeps neutral decay channels such as
 \(\Lambda\longrightarrow n+\pi^0\).
 
@@ -555,7 +504,7 @@ continue below the production threshold.
 of \(3\unit{mm}\) inside each \code{PadLayer}. Boundaries and interactions
 can shorten a step. In electron mode the TPC response converts the deposited
 energy to drift electrons using \(W=26.5\unit{eV}\) by default. The electron
-threshold applies only after grouping the diffused charge on a pad.
+threshold applies to the number of electrons collected for each smeared pad hit.
 
 \term{TOF timing.} Optical photon transport is disabled. Each bar records
 positive energy deposits from charged steps. The hit time is the
@@ -568,5 +517,80 @@ LAMPSTPC.cc, LAMPSTOFHit.cc}
 \href{https://geant4.web.cern.ch/documentation/dev/plg_html/PhysicsListGuide/electromagnetic/Opt4.html}{EM Option 4},
 \href{https://geant4.web.cern.ch/documentation/dev/plg_html/PhysicsListGuide/reference_PL/FTFP_BERT.html}{FTFP\_BERT} and
 \href{https://geant4.web.cern.ch/documentation/dev/bfad_html/ForApplicationDevelopers/TrackingAndPhysics/thresholdVScut.html}{Production Threshold versus Tracking Cut}.}
+
+\clearpage
+\appendix
+\section{Geant4 simulation parameters}
+\subsection{Selecting a configuration}
+At startup, \code{LAMPSMC} reads \code{param/config.conf} unless you select
+another file with \code{-c}. Each line maps a section to a parameter file.
+Relative paths start in the directory containing the \code{.conf} file.
+\begin{data}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+Section & Default file & Purpose \\ \midrule
+\code{GEOM} & \code{geom.param} & TPC sampling, diffusion and pad response\\
+\code{GENERATOR} & \code{generator.param} & Primary particles and random seed\\
+\code{FIELD} & \code{bfield.param} & Solenoid field strength and polarity\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent Write one case-sensitive key and value per line, for example
+\code{TPCWValue 26.5}. Enter numbers without units. Use double quotes for
+paths containing spaces and \code{\#} for comments. Edits take effect on
+the next run. From \code{build/}, check the settings without generating events.
+\begin{flushleft}\small
+\verb|./LAMPSMC --check-config|\\
+\verb|./LAMPSMC -c param/mixed.conf -r 42 --check-config|
+\end{flushleft}
+
+\subsection{TPC geometry and readout}
+\noindent The defaults below come from \code{geom.param}. For tracking studies,
+\code{param/tpc-sampling.conf} selects \code{tpc-sampling.param}, which changes
+only \code{PadConfig} to 1.
+\begin{data}
+\renewcommand{\arraystretch}{1.15}%
+\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Parameter & Default & Meaning \\ \midrule
+\code{PadConfig} & 0 & Select 0 for \(10^{-6}\unit{mm}\) surfaces or 1 for \(10\unit{mm}\) gas layers.\\
+\code{TPCClusterZInterval} & 5.0 mm & Maximum longitudinal span of one
+pad hit. The interval must be positive.\\
+\code{TPCReadoutZ} & \(-600\) mm & Upstream readout coordinate used to
+calculate the drift distance \(d=|z_i-z_{\rm ro}|\).\\
+\code{TPCDiffusionT} & 0.120 & Transverse diffusion coefficient for each of \(x\) and \(y\).\\
+\code{TPCDiffusionL} & 0.300 & Longitudinal diffusion coefficient for \(z\).\\
+\code{TPCSmearingMode} & \code{electrons} & Diffuse each electron independently.
+Use \code{single} for one displacement per raw hit.\\
+\code{TPCWValue} & 26.5 eV & Mean energy \(W>0\) per electron--ion pair.
+The mean yield is \(E_{\rm dep}/W\).\\
+\code{TPCElectronThreshold} & 0 & Minimum electron count per smeared pad hit
+in electron mode. Zero disables the cut.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent Both diffusion coefficients are nonnegative and use
+\(\mathrm{mm}/\sqrt{\mathrm{cm}}\). Set both to zero to disable diffusion.
+Changing the field does not automatically adjust these coefficients.
+
+\subsection{Primary generator and magnetic field}
+\begin{data}
+\renewcommand{\arraystretch}{1.15}%
+\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Parameter & Default & Meaning \\ \midrule
+\code{Mode} & \code{pion} & Choose \code{pion} for charged pions, \code{proton}
+for protons or \code{mixed} for both in each event. Use \code{xi} for a
+\(\Xi^-\overline{\Xi}^{+}\) pair or \code{single} for one \(\pi^+\).
+A QMD file supplied with \code{-b} overrides this choice.\\
+\code{Seed} & 345313 & Integer random seed. Use \code{-r} to override it for one run.\\
+\code{Bz} & \(+1.0\unit{T}\) & Signed axial field. Match this value in
+\code{Analyzer/param/field.param}.\\
+\bottomrule
+\end{tabularx}
+\end{data}
+\noindent The supplied \code{pion.conf}, \code{proton.conf}, \code{mixed.conf}
+and \code{xi.conf} in \code{param/} all use full pad layers. Their respective
+seeds are 345313, 345314, 345315 and 345316.
 \end{document}
 

@@ -61,7 +61,8 @@ struct Reader {
     }
 };
 
-std::string Run(const std::string& input,const std::string& output,TPCClusterRefit pass)
+std::string Run(const std::string& input,const std::string& output,TPCClusterRefit pass,
+                const std::string& geometryPath={})
 {
     TDirectory::TContext context;
     TFile source(input.c_str(),"READ");
@@ -86,13 +87,12 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     }
     settings<<pass.Metadata();
     const auto energyLoss=TPCKalmanFilter::FromMetadata(config->GetTitle());
-    // A recovery pass changes the measurements. Repeat the original correction
-    // with the stored geometry, field and hypothesis, never reuse stale states.
+    // Repeat the original correction with the recorded fit settings. The
+    // geometry location belongs to the current Analyzer configuration.
 #ifdef LAMPS_HAS_GENFIT
     std::unique_ptr<GenfitManager> genfitManager;
-    auto* geometry=source.Get<TNamed>("genfitGeometry");
     if (TPCKalmanReader::UsesGenfit(&source)) {
-        if (!geometry) return "Missing GenFit geometry reference";
+        if (geometryPath.empty()) return "GenFit refit requires TRACKING.GenfitGeometry";
         double bz=0.;
         std::string covariance;
         int absPdg=0;
@@ -105,7 +105,7 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
             if (key=="genfitAbsPdg") absPdg=std::stoi(value);
         }
         genfitManager=std::make_unique<GenfitManager>();
-        genfitManager->Initialize(geometry->GetTitle(),bz,covariance,pass.fit,absPdg);
+        genfitManager->Initialize(geometryPath,bz,covariance,pass.fit,absPdg);
     }
 #else
     if (TPCKalmanReader::UsesGenfit(&source)) return "Use RefitTPC compiled with LAMPS_WITH_GENFIT=ON";
@@ -145,7 +145,8 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     }
     dest.cd();
 #ifdef LAMPS_HAS_GENFIT
-    if (genfitManager && geometry->Write()<=0) return "Cannot write GenFit geometry reference";
+    if (genfitManager && TNamed("genfitGeometry",geometryPath.c_str()).Write()<=0)
+        return "Cannot write GenFit geometry reference";
 #endif
     if (auto* origin=source.Get<TNamed>("input")) origin->Write();
     if (tree.Write()<=0 || TNamed("tracking",settings.str().c_str()).Write()<=0 ||

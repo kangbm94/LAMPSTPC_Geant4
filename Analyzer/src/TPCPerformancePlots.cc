@@ -9,6 +9,7 @@
 #include "TLatex.h"
 #include "TLegend.h"
 #include "TLine.h"
+#include "TMath.h"
 #include "TParameter.h"
 #include "TROOT.h"
 #include "TString.h"
@@ -395,6 +396,142 @@ TGraph LossCurve(const char* key, const char* label, double mass, int color, int
     return curve;
 }
 
+// Use measured losses from the selected MC matches, independently of the P20 curves.
+constexpr size_t minPidTracks=10;
+struct PidBand {
+    TH1D counts;
+    std::vector<Reals> losses;
+    TGraphAsymmErrors medians;
+
+    PidBand(const char* species, const Axis& axis)
+        : counts(Form("pidCounts%s",species),Form("%s;Fitted p (GeV/c);Tracks",species),
+                 axis.bins,axis.low,axis.high), losses(axis.bins)
+    {
+        medians.SetName(Form("pidMedian%s",species));
+        medians.SetTitle(Form("%s median and central 68%%;Fitted p (GeV/c);dE/dx (keV/cm)",species));
+    }
+
+    void Fill(double momentum, double loss)
+    {
+        const int bin=counts.Fill(momentum);
+        if (bin>0 && bin<=counts.GetNbinsX()) losses[bin-1].push_back(loss);
+    }
+
+    void Summarize()
+    {
+        counts.Write();
+        for (int i=0; i<counts.GetNbinsX(); ++i) {
+            auto& values=losses[i];
+            if (values.size()<minPidTracks) continue;
+            std::sort(values.begin(),values.end());
+            const double m=Quantile(values,.5);
+            const int j=medians.GetN();
+            medians.SetPoint(j,counts.GetBinCenter(i+1),m);
+            medians.SetPointError(j,0.,0.,m-Quantile(values,.16),Quantile(values,.84)-m);
+        }
+    }
+};
+
+// Distance between the two band centers in units of their average width.
+// Both samples are sorted so the tail-resistant estimate uses the same quantiles as resolution.
+std::pair<double,double> PidSeparation(const Reals& pion, const Reals& proton)
+{
+    auto sigma=[](const Reals& data) {
+        return data.front()==data.back() ? 0. : TMath::RMS(data.begin(),data.end());
+    };
+    const double sd=.5*(sigma(pion)+sigma(proton));
+    const double width=.5*(Width68(pion)+Width68(proton));
+    return {sd>0. ? std::abs(TMath::Mean(pion.begin(),pion.end())-TMath::Mean(proton.begin(),proton.end()))/sd : missing,
+            width>0. ? std::abs(Quantile(pion,.5)-Quantile(proton,.5))/width : missing};
+}
+
+void PlotPid(PidBand& pion, PidBand& proton, const std::string& subtitle, const std::string& stem)
+{
+    pion.Summarize();
+    proton.Summarize();
+    const auto& bins=pion.counts;
+    TGraphAsymmErrors standard, robust;
+    standard.SetName("pidSeparationVsPFit");
+    robust.SetName("pidSeparation68VsPFit");
+    standard.SetTitle("Mean separation / average standard deviation;Fitted p (GeV/c);Separation power");
+    robust.SetTitle("Median separation / average central 68% half-width;Fitted p (GeV/c);Separation power");
+    std::mt19937 rng(6314);
+    double top=3.;
+    for (int i=0; i<bins.GetNbinsX(); ++i) {
+        const auto& a=pion.losses[i];
+        const auto& b=proton.losses[i];
+        if (a.size()<minPidTracks || b.size()<minPidTracks) continue;
+        const auto [s,r]=PidSeparation(a,b);
+        Reals sampleA(a.size()),sampleB(b.size()),sBoot,rBoot;
+        auto resample=[&](const Reals& data, Reals& sample) {
+            std::uniform_int_distribution<size_t> pick(0,data.size()-1);
+            for (auto& x:sample) x=data[pick(rng)];
+            std::sort(sample.begin(),sample.end());
+        };
+        for (int j=0; j<300; ++j) {
+            resample(a,sampleA);
+            resample(b,sampleB);
+            const auto [u,v]=PidSeparation(sampleA,sampleB);
+            if (std::isfinite(u)) sBoot.push_back(u);
+            if (std::isfinite(v)) rBoot.push_back(v);
+        }
+        auto point=[&](TGraphAsymmErrors& g, double value, Reals& boot) {
+            if (!std::isfinite(value) || boot.empty()) return;
+            std::sort(boot.begin(),boot.end());
+            const int j=g.GetN();
+            const double w=.5*bins.GetBinWidth(i+1);
+            g.SetPoint(j,bins.GetBinCenter(i+1),value);
+            g.SetPointError(j,w,w,std::max(0.,value-Quantile(boot,.16)),std::max(0.,Quantile(boot,.84)-value));
+            top=std::max(top,value+g.GetErrorYhigh(j));
+        };
+        point(standard,s,sBoot);
+        point(robust,r,rBoot);
+    }
+
+    auto* c=Canvas("pidSeparationCanvas","TPC proton / pion PID separation"+subtitle,
+        Form("Separation = distance between centers / average width   |   At least %zu matches per species per bin   |   68%% bootstrap intervals",minPidTracks),1);
+    auto panel=[&](int index, const char* title, TGraphAsymmErrors& first, TGraphAsymmErrors& second,
+                   const char* firstLabel, const char* secondLabel, double low, double high) {
+        TH1D frame(Form("pidFrame%d",index),title,bins.GetNbinsX(),0.,bins.GetXaxis()->GetXmax());
+        frame.SetMinimum(low);
+        frame.SetMaximum(high);
+        auto* pad=Panel(c,index,frame,false,index==1,506);
+        auto* legend=new TLegend(index==1 ? .61 : .45,.887,.96,.98);
+        legend->SetBit(TObject::kCanDelete);
+        legend->SetBorderSize(0);
+        legend->SetFillStyle(0);
+        legend->SetTextSize(.041);
+        legend->SetNColumns(2);
+        auto draw=[&](TGraphAsymmErrors& graph, const char* label, int color, int marker) {
+            graph.SetMarkerStyle(marker);
+            graph.SetMarkerColor(color);
+            graph.SetLineColor(color);
+            graph.SetLineWidth(2);
+            graph.Write();
+            if (graph.GetN()) legend->AddEntry(DrawPoints(pad,graph),label,"p");
+        };
+        draw(first,firstLabel,index==1 ? kBlue+2 : kTeal+3,20);
+        draw(second,secondLabel,index==1 ? kOrange+7 : kViolet+1,22);
+        if (first.GetN() || second.GetN()) legend->Draw();
+        else {
+            delete legend;
+            Text(.19,.52,index==1 ? "No bins with enough matched tracks" :
+                 "Need both species and a nonzero width",.043);
+        }
+    };
+    double low=1.,high=5.;
+    for (const auto* g:{&pion.medians,&proton.medians})
+        for (int i=0; i<g->GetN(); ++i) {
+            low=std::min(low,g->GetPointY(i)-g->GetErrorYlow(i));
+            high=std::max(high,g->GetPointY(i)+g->GetErrorYhigh(i));
+        }
+    panel(1,"Median and central 68%;Fitted p (GeV/c);dE/dx (keV/cm)",
+          pion.medians,proton.medians,"#pi^{#pm}","p",low*.8,high*1.25);
+    panel(2,"PID separation;Fitted p (GeV/c);Separation power",
+          standard,robust,"|#Delta mean| / #bar{#sigma}","|#Delta median| / #bar{#sigma}_{68}",0.,top*1.15);
+    Save(c,"pidSeparationCanvas",stem+"_pid_separation.png");
+}
+
 void EnergyLoss(const std::vector<Primary>& rows, const Axis& p, const std::string& subtitle,
                 const std::string& stem)
 {
@@ -409,6 +546,8 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& p, const std::stri
     double edges[bins+1];
     for (int i=0; i<=bins; ++i) edges[i] = low*std::pow(high/low,double(i)/bins);
     const double limit = 1.2*p.high;
+    const Axis pidAxis{"PFit","Fitted p (GeV/c)","Fitted momentum",24,0.,limit};
+    PidBand pionBand("Pion",pidAxis),protonBand("Proton",pidAxis);
     TH2D fit("dEdxVsPFit","All matches;Fitted p (GeV/c);dE/dx (keV/cm)",120,0.,limit,bins,edges);
     TH2D gen("dEdxVsPGen","All matches;Generated p (GeV/c);dE/dx (keV/cm)",100,0.,p.high,bins,edges);
     TH2D pion("dEdxVsPFitPion","Charged pions;Fitted p (GeV/c);dE/dx (keV/cm)",120,0.,limit,bins,edges);
@@ -419,8 +558,14 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& p, const std::stri
         const double loss = .01*row.dEdx;
         fit.Fill(row.pFit,loss);
         gen.Fill(p.X(row.pGen),loss);
-        if (std::abs(row.pdg)==211) pion.Fill(row.pFit,loss);
-        if (row.pdg==2212) proton.Fill(row.pFit,loss);
+        if (std::abs(row.pdg)==211) {
+            pion.Fill(row.pFit,loss);
+            pionBand.Fill(row.pFit,loss);
+        }
+        if (row.pdg==2212) {
+            proton.Fill(row.pFit,loss);
+            protonBand.Fill(row.pFit,loss);
+        }
         overflow += row.pFit>=limit;
     }
     const bool mixed = pion.GetEntries()>0 && proton.GetEntries()>0;
@@ -457,6 +602,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& p, const std::stri
         if (!hist->GetEntries()) Text(.25,.52,"No matched tracks",.045);
     }
     Save(canvas,"dEdxCanvas",stem+"_dedx.png");
+    PlotPid(pionBand,protonBand,subtitle,stem);
 }
 }
 

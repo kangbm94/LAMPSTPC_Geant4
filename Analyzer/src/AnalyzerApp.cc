@@ -135,7 +135,7 @@ try {
              <<"  Bz="<<params.bz<<" T";
     if (mode==Mode::Tracking) std::cout<<"  energyLoss="<<params.energyLoss;
     std::cout<<'\n';
-    if (mode==Mode::Tracking && !params.genfit.geometry.empty()) {
+    if (mode==Mode::Tracking && params.energyLoss=="genfit") {
 #ifdef LAMPS_HAS_GENFIT
         if (!fs::is_regular_file(params.genfit.geometry))
             throw std::runtime_error("Missing GenFit geometry: "+params.genfit.geometry+

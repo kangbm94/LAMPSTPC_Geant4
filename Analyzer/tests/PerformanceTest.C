@@ -176,7 +176,8 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
     }
     std::filesystem::remove(input);
     std::filesystem::remove(stem+".root");
-    for (auto suffix : {"_generator.png","_efficiency.png","_resolution.png","_dedx.png","_fit_quality.png","_resolution_pvalue.png","_resolution_genfit.png"}) {
+    for (auto suffix : {"_generator.png","_efficiency.png","_resolution.png","_dedx.png","_pid_separation.png",
+                        "_fit_quality.png","_resolution_pvalue.png","_resolution_genfit.png"}) {
         const auto image = dir/"figs"/(std::string("tracked_study")+suffix);
         if (!genfit && std::string(suffix)=="_resolution_genfit.png") {
             if (std::filesystem::exists(image)) return false;
@@ -209,6 +210,44 @@ bool LossCurves(TFile& file)
         }
     }
     return true;
+}
+
+bool PidPlot(const std::string& stem)
+{
+    TDirectory::TContext context;
+    std::vector<Primary> rows;
+    for (int i=0; i<10; ++i) {
+        for (int pdg:{i%2 ? -211 : 211,2212}) {
+            Primary row{0,i,pdg,1.,.75,0.};
+            row.recoIndex=i;
+            row.pFit=.525;
+            // Equal-sized bands with means 2 and 5, and central half-widths 1 and 2.
+            row.dEdx=pdg==2212 ? (i<5 ? 300. : 700.) : (i<5 ? 100. : 300.);
+            rows.push_back(row);
+            row.pFit=.725;
+            if (pdg==2212 && i==9) row.recoIndex=-1; // only nine proton matches
+            rows.push_back(row);
+            row.recoIndex=i;
+            row.pFit=.625;
+            row.dEdx=pdg==2212 ? 400. : 180.; // zero spread
+            rows.push_back(row);
+        }
+    }
+    {
+        TFile file((stem+".root").c_str(),"CREATE");
+        EnergyLoss(rows,{"P","p","p",10,0.,1.},"",stem);
+    }
+    TFile file((stem+".root").c_str());
+    auto* mean=file.Get<TGraphAsymmErrors>("pidSeparationVsPFit");
+    auto* median=file.Get<TGraphAsymmErrors>("pidSeparation68VsPFit");
+    auto* counts=file.Get<TH1D>("pidCountsProton");
+    auto* pion=file.Get<TGraphAsymmErrors>("pidMedianPion");
+    return file.Get("pidSeparationCanvas") && counts && counts->Integral()==29 &&
+           pion && pion->GetN()==3 && std::abs(pion->GetPointY(0)-2.)<1.e-12 &&
+           mean && median && mean->GetN()==1 && median->GetN()==1 &&
+           std::abs(mean->GetPointX(0)-.525)<1.e-12 &&
+           std::abs(mean->GetPointY(0)-2.*std::sqrt(.9))<1.e-12 &&
+           std::abs(median->GetPointY(0)-2.)<1.e-12;
 }
 
 bool Plots(bool withGenfit=true)
@@ -282,7 +321,8 @@ bool Plots(bool withGenfit=true)
                             file.Get<TH1D>("pairedHelixPValue")->Integral()==9;
         auto* above = file.Get<TParameter<double>>("resolution68PValueAbove");
         auto* below = file.Get<TParameter<double>>("resolution68PValueBelow");
-        ok = resolutionOK && file.Get("pValueResolutionCanvas") && above && below &&
+        auto* pid=file.Get<TGraphAsymmErrors>("pidSeparationVsPFit");
+        ok = resolutionOK && pid && !pid->GetN() && file.Get("pValueResolutionCanvas") && above && below &&
              std::abs(above->GetVal()-.0068)<1.e-12 && std::abs(below->GetVal()-.0136)<1.e-12 &&
              file.Get<TParameter<Long64_t>>("matchesPValueExcluded")->GetVal()==2 &&
              LossCurves(file) &&
@@ -295,7 +335,12 @@ bool Plots(bool withGenfit=true)
              std::abs(joint->GetEfficiency(joint->GetGlobalBin(10,10))-10./11.)<1.e-12 &&
              std::abs(width->GetVal()-.0306)<1.e-12 && std::abs(graph->GetPointY(0)-3.06)<1.e-12;
     }
-    for (auto suffix : {".root","_efficiency.png","_resolution.png","_dedx.png","_resolution_pvalue.png","_resolution_genfit.png"}) fs::remove(stem+suffix);
+    if (withGenfit) {
+        if (!PidPlot(stem+"_bands")) return false;
+        for (auto suffix : {".root","_dedx.png","_pid_separation.png"}) fs::remove(stem+"_bands"+suffix);
+    }
+    for (auto suffix : {".root","_efficiency.png","_resolution.png","_dedx.png","_pid_separation.png",
+                        "_resolution_pvalue.png","_resolution_genfit.png"}) fs::remove(stem+suffix);
     fs::remove(dir);
     return ok;
 }
