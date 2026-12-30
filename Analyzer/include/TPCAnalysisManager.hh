@@ -54,8 +54,9 @@ public:
 struct GenfitSettings {
     std::string geometry; // nonempty selects GenFit instead of the P20 filter
     std::string covariance = "cluster";
-    int absPdg = 0; // 0 selects pion/proton from measured dE/dx
-    double retryScale = 1.5; // 1 disables the second proton fit
+    int absPdg = 0; // 0 selects hypotheses from dE/dx and rigidity
+    double retryScale = 1.5; // 1 disables the second baryon/ion fit
+    bool ions = true;
 };
 
 /// Coordinates clustering, pattern recognition, fitting and momentum correction.

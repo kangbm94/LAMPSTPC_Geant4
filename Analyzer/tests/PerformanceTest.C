@@ -1,10 +1,43 @@
 #include "../src/TPCOwnership.cc"
+#include "../src/TPCTOF.cc"
 #include "../src/TPCPerformance.cc"
 #include "../src/TPCPerformancePlots.cc"
 #include <chrono>
 
 namespace PerformanceChecks {
 using namespace tpc_performance;
+
+bool TimeOfFlight()
+{
+    TPCHelixTrack h;
+    h.fitted=true;
+    h.sense=-1;
+    h.helix_cx=h.helix_r=1000.;
+    h.phi0=std::acos(-1.)-.12;
+    h.length=350.;
+    const double mass=.93827, momentum=.5;
+    const double time=720./299.792458*std::hypot(1.,mass/momentum);
+    TOFMatcher::Hit barrel{0,4,h.PositionAt(600.),time};
+    auto matches=TOFMatcher::Match({h,h},{barrel},7,0.);
+    matches[0].Measure(momentum,1,-1);
+    matches[1].Measure(momentum,1,1);
+    if (!matches[0].status || matches[0].pOverQ!=-momentum ||
+        std::abs(matches[0].path-720.)>1e-9 || std::abs(matches[0].mass2-mass*mass)>1e-10 ||
+        matches[1].status || !std::isnan(matches[1].mass2)) return false;
+    const auto smeared=TOFMatcher::Match({h},{barrel},7,300.)[0];
+    if (smeared.time==time || smeared.time!=TOFMatcher::Match({h},{barrel},7,300.)[0].time) return false;
+    barrel.position.SetZ(TOFMatcher::matchWindow+1.);
+    if (TOFMatcher::Match({h},{barrel},7,0.)[0].index!=-1) return false;
+
+    h.helix_dz=.9;
+    const double start=120./std::cos(h.helix_dz);
+    h.helix_z0=start*std::sin(h.helix_dz);
+    TOFMatcher::Hit forward{1,3,h.PositionAt(800.),.9*(start+800.)/299.792458};
+    auto m=TOFMatcher::Match({h},{forward},7,0.)[0];
+    m.Measure(1.,2,1);
+    return m.status && m.detector==1 && m.pOverQ==.5 && m.beta>1. &&
+           std::abs(m.mass2+.19)<1e-10 && m.mass2OverQ2==m.mass2/4.;
+}
 
 bool Voting()
 {
@@ -73,7 +106,13 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
         Reals kalmanP{.23};
         tree.Branch("trackKalmanStatus",&corrected);
         tree.Branch("trackKalmanP",&kalmanP);
-        Ints gfStatus{genfit};
+        Ints gfStatus{genfit}, hypothesis{1000020040}, selectedCharge{2};
+        if (genfit==-1) {
+            // A true unit-charge daughter reconstructed as He4 must keep Z=2
+            // even when GenFit fails. The MC charge cannot repair the PID.
+            tree.Branch("genfitPdg",&hypothesis);
+            tree.Branch("genfitCharge",&selectedCharge);
+        }
         Reals gx{.15}, gy{.20}, gz{0.}, gfChi2{2.}, gfNdf{2.};
         if (genfit) {
             tree.Branch("genfitStatus",&gfStatus);
@@ -168,7 +207,10 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
               "patternflag==1 && abs(trackPurity-2./3.)<1e-12 && abs(clusterPurity-1./3.)<1e-12")==1 &&
              primaries && primaries->GetEntries("recoIndex==-1 && patternflag==-1 && TMath::IsNaN(trackPurity)")==1 &&
              tracks->GetEntries(selection)==1 &&
-             tracks->GetEntries("abs(pHelix-.2098547206)<1e-12")==1 &&
+             tracks->GetEntries("tofStatus==0 && TMath::IsNaN(tofMass2)")==1 &&
+             tracks->GetEntries("abs(rigidity-.2098547206)<1e-12")==1 &&
+             tracks->GetEntries(genfit==-1 ? "genfitPdg==1000020040 && genfitCharge==2 && fitAbsCharge==2 && pHelix==2*rigidity" :
+                                             "pHelix==rigidity")==1 &&
              tracks->GetEntries("abs(trackPValue-0.157299207050285)<1e-12 && trackChi2Ndf==2")==1 &&
              file.Get("fitQualityCanvas") && file.Get<TH1D>("clusterPullXY")->GetEntries()==3 &&
              file.Get<TH1D>("clusterPullZ")->GetEntries()==3 &&
@@ -176,7 +218,7 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
     }
     std::filesystem::remove(input);
     std::filesystem::remove(stem+".root");
-    for (auto suffix : {"_generator.png","_efficiency.png","_resolution.png","_dedx.png","_pid_separation.png",
+    for (auto suffix : {"_generator.png","_efficiency.png","_resolution.png","_dedx.png","_tof_separation.png","_pid_separation.png",
                         "_fit_quality.png","_resolution_pvalue.png","_resolution_genfit.png"}) {
         const auto image = dir/"figs"/(std::string("tracked_study")+suffix);
         if (!genfit && std::string(suffix)=="_resolution_genfit.png") {
@@ -202,7 +244,7 @@ bool LossCurves(TFile& file)
                             Reference{"dEdxBetheBlochKaon",3.431,0},
                             Reference{"dEdxBetheBlochProton",6.909,4}}) {
         auto* curve = file.Get<TGraph>(ref.key);
-        if (!curve || !std::isfinite(curve->Eval(.5)) || std::abs(curve->Eval(.5)-ref.loss)>.005)
+        if (!curve || !std::isfinite(curve->Eval(.5)) || std::abs(curve->Eval(.5)-.58*ref.loss)>.005)
             return false;
         for (int i=1; i<=4; ++i) {
             auto* pad = body->GetPad(i);
@@ -210,6 +252,96 @@ bool LossCurves(TFile& file)
         }
     }
     return true;
+}
+
+bool IonLossPlot(const std::string& stem)
+{
+    TDirectory::TContext context;
+    std::vector<Primary> rows;
+    for (const auto& h:TPCParticleID::Species()) {
+        if (!h.IsIon()) continue;
+        const int i=rows.size();
+        Primary row{0,i,h.absPdg,double(h.z),.505*h.z,0.};
+        row.recoIndex=i;
+        row.fitAbsCharge=h.z;
+        row.pFit=.405*h.z;
+        row.dEdx=100.*(5.+i);
+        rows.push_back(row);
+    }
+    // A helium-4 track fitted as singly charged must retain its generated rigidity.
+    Primary wrong{0,6,TPCParticleID::alpha,2.,1.01,0.};
+    wrong.recoIndex=6;
+    wrong.fitAbsCharge=1;
+    wrong.pFit=.805;
+    wrong.dEdx=1500.;
+    rows.push_back(wrong);
+    {
+        TFile file((stem+".root").c_str(),"CREATE");
+        EnergyLoss(rows,{"Rigidity","R","R",10,0.,1.},"",stem,true,.72);
+    }
+    {
+        // Identical input in elementary mode keeps total momentum and omits every ion overlay.
+        TFile file((stem+"_elementary.root").c_str(),"CREATE");
+        EnergyLoss(rows,{"P","Generated p (GeV/c)","Momentum",10,0.,2.},"",stem+"_elementary",false);
+        auto* gen=file.Get<TH2D>("dEdxVsPGen");
+        if (file.Get("ionDedxCanvas") || file.Get("dEdxBetheBlochHe4") ||
+            !gen || gen->GetBinContent(gen->FindBin(1.01,15.))!=1) return false;
+    }
+    TFile file((stem+".root").c_str());
+    auto* fit=file.Get<TH2D>("dEdxVsPFit");
+    auto* gen=file.Get<TH2D>("dEdxVsPGen");
+    if (!file.Get("ionDedxCanvas") || !fit || !gen || fit->GetEntries()!=7 ||
+        fit->GetBinContent(fit->FindBin(.805,15.))!=1 ||
+        gen->GetBinContent(gen->FindBin(.505,15.))!=1) return false;
+    int i=0;
+    for (auto key:{"Deuteron","Triton","He3","He4","Li6","Li7"}) {
+        const auto& h=TPCParticleID::Lookup(rows[i].pdg);
+        auto* band=file.Get<TH2D>(Form("dEdxVsPFit%s",key));
+        auto* curve=file.Get<TGraph>(Form("dEdxBetheBloch%s",key));
+        const double expected=.72*h.z*h.z*tpc_p20::MeanLoss(.5*h.z,h.massGeV);
+        if (!band || band->GetBinContent(band->FindBin(.405,5.+i))!=1 ||
+            !curve || std::abs(curve->Eval(.5)/expected-1.)>1.e-3) return false;
+        ++i;
+    }
+    return true;
+}
+
+bool SpeciesPlot(const std::string& stem)
+{
+    TDirectory::TContext context;
+    std::vector<Primary> rows{{0,11,-211,-1.,.4,.2},{0,12,211,1.,.5,.3}};
+    rows[0].recoIndex=0;
+    rows[0].pFit=.4;
+    rows[0].deltaPOverP=0.;
+    rows[0].nClusters=12;
+    rows[0].length=240.;
+    for (int i=0;i<11;++i) {
+        Primary r{0,i,TPCParticleID::alpha,2.,2.,1.};
+        if (i<10) {
+            r.recoIndex=i+1;
+            r.genfitPdg=2212; // PID errors must not change the generated species.
+            r.pFit=2.+i*.02;
+            r.deltaPOverP=.01*i;
+            r.nClusters=30;
+            r.length=400.;
+        }
+        rows.push_back(r);
+    }
+    {
+        TFile file((stem+".root").c_str(),"CREATE");
+        SpeciesPlots(rows,stem,"",false);
+    }
+    TFile file((stem+".root").c_str());
+    auto* neg=file.Get<TEfficiency>("species/PiMinus/efficiency");
+    auto* pos=file.Get<TEfficiency>("species/PiPlus/efficiency");
+    auto* he=file.Get<TEfficiency>("species/He4/efficiency2D");
+    auto* graph=file.Get<TGraphAsymmErrors>("species/He4/resolutionVsP");
+    auto* summary=file.Get<TGraphAsymmErrors>("resolutionVsSpecies");
+    return neg && pos && neg->GetEfficiency(1)==1. && pos->GetEfficiency(1)==0. &&
+        he && std::abs(he->GetEfficiency(he->GetGlobalBin(10,10))-10./11.)<1.e-12 &&
+        graph && graph->GetN()==1 && std::abs(graph->GetPointY(0)-3.06)<1.e-12 &&
+        summary && summary->GetN()==1 && std::abs(summary->GetPointY(0)-3.06)<1.e-12 &&
+        file.Get("speciesCanvas") && !file.Get("species/Proton");
 }
 
 bool PidPlot(const std::string& stem)
@@ -236,7 +368,7 @@ bool PidPlot(const std::string& stem)
     }
     {
         TFile file((stem+".root").c_str(),"CREATE");
-        EnergyLoss(rows,{"P","p","p",10,0.,1.},"",stem);
+        EnergyLoss(rows,{"P","p","p",10,0.,1.},"",stem,false);
     }
     TFile file((stem+".root").c_str());
     auto* mean=file.Get<TGraphAsymmErrors>("pidSeparationVsPFit");
@@ -309,6 +441,10 @@ bool Plots(bool withGenfit=true)
     {
         TFile file((stem+".root").c_str());
         auto* joint = file.Get<TEfficiency>("efficiency2D");
+        auto* tof = file.Get<TEfficiency>("tofMatchEfficiency");
+        if (!tof || tof->GetTotalHistogram()->GetEntries()!=10 ||
+            tof->GetPassedHistogram()->Integral()!=0 ||
+            file.Get<TParameter<Long64_t>>("tofFailed")->GetVal()!=10) return false;
         auto* width = file.Get<TParameter<double>>("resolution68");
         auto* graph = file.Get<TGraphAsymmErrors>("resolutionVsLength");
         auto* pions = file.Get<TH2D>("dEdxVsPFitPion");
@@ -358,8 +494,18 @@ bool Plots(bool withGenfit=true)
     if (withGenfit) {
         if (!PidPlot(stem+"_bands")) return false;
         for (auto suffix : {".root","_dedx.png","_pid_separation.png"}) fs::remove(stem+"_bands"+suffix);
+        if (!IonLossPlot(stem+"_ions")) return false;
+        if (!SpeciesPlot(stem+"_split")) return false;
+        for (auto species:{"PiMinus","PiPlus","He4"})
+            for (auto suffix:{"_efficiency.png","_resolution.png"})
+                fs::remove(stem+"_split_"+species+suffix);
+        fs::remove(stem+"_split.root");
+        fs::remove(stem+"_split_species.png");
+        for (auto suffix : {".root","_dedx.png","_dedx_ions.png","_pid_separation.png",
+                            "_elementary.root","_elementary_dedx.png","_elementary_pid_separation.png"})
+            fs::remove(stem+"_ions"+suffix);
     }
-    for (auto suffix : {".root","_efficiency.png","_resolution.png","_dedx.png","_pid_separation.png",
+    for (auto suffix : {".root","_efficiency.png","_resolution.png","_dedx.png","_tof_separation.png","_pid_separation.png",
                         "_resolution_pvalue.png","_resolution_genfit.png"}) fs::remove(stem+suffix);
     fs::remove(dir);
     return ok;
@@ -368,6 +514,7 @@ bool Plots(bool withGenfit=true)
 
 int PerformanceTest()
 {
+    if (!PerformanceChecks::TimeOfFlight()) return 4;
     if (!PerformanceChecks::Voting()) return 1;
     if (!PerformanceChecks::Matching()) return 2;
     if (!PerformanceChecks::Plots() || !PerformanceChecks::Plots(false)) return 3;

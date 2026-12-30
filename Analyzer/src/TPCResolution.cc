@@ -41,6 +41,7 @@ std::string TPCFitOptions::Metadata() const
     if (adaptive) out << "fitResolutionModel=geometryV1 fitResolutionScale=" << resolution
                       << " fitReadoutZMM=" << readoutZ;
     else out << "fitResolutionModel=constant fitResolutionMM=" << resolution;
+    out << " dEdxScale=" << dEdxScale;
     return out.str();
 }
 
@@ -60,6 +61,7 @@ TPCFitOptions TPCFitOptions::FromMetadata(const std::string& metadata)
         } else if (key=="fitResolutionMM" || key=="fitResolutionScale")
             options.resolution = std::stod(value);
         else if (key=="fitReadoutZMM") options.readoutZ = std::stod(value);
+        else if (key=="dEdxScale") options.dEdxScale = std::stod(value);
     }
     return options;
 }

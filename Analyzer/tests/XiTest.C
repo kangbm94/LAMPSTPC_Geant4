@@ -43,7 +43,9 @@ bool CheckPID()
     std::swap(tracks[0].dEdx,tracks[1].dEdx);
     result=Reconstruct(tracks,1.);
     if (result.lambdas.size()!=1 || result.lambdas.front().pdg!=-3122) return false;
-    tracks[0].dEdx=tracks[1].dEdx=320.;
+    // The two log distances coincide at the geometric mean of the scaled bands.
+    tracks[0].dEdx=tracks[1].dEdx=100.*Cuts{}.pidScale*std::sqrt(
+        tpc_p20::MeanLoss(.5,pionMass)*tpc_p20::MeanLoss(.5,protonMass));
     result=Reconstruct(tracks,1.);
     if (result.pid!=std::vector<PID>{PID::Ambiguous,PID::Ambiguous} ||
         result.lambdas.size()!=2) return false;

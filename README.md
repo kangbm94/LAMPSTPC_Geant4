@@ -54,9 +54,24 @@ The default thin sampling surfaces can produce too little ionization for smeared
 ```sh
 ./LAMPSMC -c param/tpc-sampling.conf -m one.mac -r 42 -f layers.root
 ./LAMPSMC -c param/mixed.conf -m one.mac -f mixed.root
+./LAMPSMC -c param/mixed_ions.conf -m one.mac -f mixed_ions.root
 ./LAMPSMC -c param/tpc-sampling.conf -m run.mac -f pions.root
 ./LAMPSMC -u qt -f interactive.root   # interactive display
 ```
+
+### Pions, protons and light ions
+
+`param/mixed_ions.conf` uses full pad layers and electron diffusion. Each event has a uniformly sampled count of 10–30 isotropic primaries. Each track independently selects one of nine species with probability 1/9. Momentum magnitudes are uniform within the indicated ranges.
+
+| Species | Momentum range |
+|---|---|
+| π⁺, π⁻ | 0.05–0.5 GeV/c |
+| p | 0.1–1 GeV/c |
+| d, t, ³He, ⁴He, ⁶Li, ⁷Li | 0.05–0.5 GeV/c per nucleon |
+
+`genPx`, `genPy` and `genPz` store the total momentum components in GeV/c. Divide the magnitude by the ion mass number A to recover momentum per nucleon.
+
+Ion events can exceed the legacy limit of 300 target hits. The `TargetPDG`, `TargetTrackID`, `TargetX/Y/Z` (mm) and `TargetPx/Py/Pz` (GeV/c) vectors store all target steps. The legacy `QMDB` arrays retain the first 300 steps in their original units.
 
 ### Export detector geometry for GenFit
 

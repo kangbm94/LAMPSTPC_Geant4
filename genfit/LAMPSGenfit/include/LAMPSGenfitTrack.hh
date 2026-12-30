@@ -30,6 +30,8 @@ public:
     double Ndf() const;
     // First fitted measurement is the default origin. -1 selects the last.
     State ExtrapolateBy(double lengthMM, int from = 0) const;
+    // Closest approach to the z axis from the first measurement, with z unconstrained.
+    State ExtrapolateToBeamAxis() const;
     // Local 3D point of closest approach, starting at the closest fitted hit.
     State ExtrapolateToPoint(const TVector3& approximateMM) const;
 

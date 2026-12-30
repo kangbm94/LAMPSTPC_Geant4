@@ -10,6 +10,7 @@
 #include "TParameter.h"
 #include "TMath.h"
 #include "Math/DistFunc.h"
+#include <algorithm>
 #include <stdexcept>
 #include <cmath>
 #include <filesystem>
@@ -43,12 +44,14 @@ std::vector<Particle> Match(std::map<int,Particle>& particles, const Winners& wi
         candidate.fitted = fitted[i];
         candidate.nClusters = nClusters[i];
         candidate.length = length[i];
-        if (!fitted[i] || it==particles.end()) continue;
-        auto& p = it->second;
-        const double momentum = TPCHelixTrack::Momentum(bz,p.charge,radius[i],pitch[i]);
+        if (!fitted[i]) continue;
+        // The helix alone measures rigidity. Apply reconstructed charge in SetTrackProperties.
+        const double momentum = TPCHelixTrack::Momentum(bz,1.,radius[i],pitch[i]);
         if (!(momentum>0.) || !std::isfinite(momentum) || !(length[i]>0.) || !std::isfinite(length[i]))
             throw std::runtime_error("Invalid fitted helix");
         candidate.pFit = momentum;
+        if (it==particles.end()) continue;
+        auto& p = it->second;
         if (p.pGen>0.) candidate.deltaPOverP = (momentum-p.pGen)/p.pGen;
         ++p.nCandidates;
         // Keep all candidates. Only the primary efficiency summary needs a single best fit.
@@ -99,6 +102,10 @@ void Particle::Bind(TTree& tree)
     tree.Branch("nClusters",&nClusters);
     tree.Branch("length",&length);
     tree.Branch("pFit",&pFit);
+    tree.Branch("rigidity",&rigidity);
+    tree.Branch("genfitPdg",&genfitPdg);
+    tree.Branch("genfitCharge",&genfitCharge);
+    tree.Branch("fitAbsCharge",&fitAbsCharge);
     tree.Branch("pHelix",&pHelix);
     tree.Branch("pGenfit",&pGenfit);
     tree.Branch("genfitPValue",&genfitPValue);
@@ -106,6 +113,7 @@ void Particle::Bind(TTree& tree)
     tree.Branch("genfitStatus",&genfitStatus);
     tree.Branch("deltaPOverP",&deltaPOverP);
     tree.Branch("dEdx",&dEdx);
+    tof.Bind(tree);
 }
 
 namespace {
@@ -202,6 +210,7 @@ struct Reconstruction {
     SavedVotes clusters{r,"clusterOwner"}, byCluster{r,"trackClusterOwner"}, byElectron{r,"trackElectronOwner"};
     using Methods = TTreeReaderValue<std::vector<std::string>>;
     TPCKalmanReader kalman{r};
+    TOFMatcher tof;
     std::unique_ptr<TPCKalmanReader> diagnosticGenfit;
     std::unique_ptr<Values> genfitChi2, genfitNdf;
     std::unique_ptr<IDs> flags;
@@ -209,7 +218,7 @@ struct Reconstruction {
     std::unique_ptr<Values> purity, chi2, probability, pullXY, pullZ;
     std::unique_ptr<IDs> ndf;
 
-    Reconstruction(TTreeReader& reader, TTree& tree) : r(reader)
+    Reconstruction(TTreeReader& reader, TTree& tree) : r(reader), tof(reader,tree)
     {
         // Older files may store GenFit as an independent diagnostic. Leave the
         // selected pFit unchanged, but still compare the two measured momenta.
@@ -260,6 +269,8 @@ struct Reconstruction {
         if (HasGenfit()) {
             const auto& gf = diagnosticGenfit ? *diagnosticGenfit : kalman;
             row.genfitStatus=gf.Status(i);
+            row.genfitPdg=gf.Pdg(i);
+            row.genfitCharge=gf.Charge(i);
             if (row.fitted && row.genfitStatus==1) {
                 row.pGenfit=gf.Momentum(i);
                 if (genfitChi2) {
@@ -269,12 +280,12 @@ struct Reconstruction {
                 }
             }
         }
-        row.pHelix = row.pFit;
-        // Select the match before applying any momentum correction.
-        if (row.fitted && std::abs(row.charge)==1. && kalman.Status(i)==1) {
-            row.pFit = kalman.IsGenfit() ? row.pGenfit : kalman.Momentum(i);
-            if (row.pGen>0.) row.deltaPOverP = row.pFit/row.pGen-1.;
-        }
+        row.rigidity = row.pFit;
+        row.fitAbsCharge = kalman.AbsCharge(i);
+        row.pHelix = row.rigidity*row.fitAbsCharge;
+        row.pFit = row.fitted && kalman.Status(i)==1 ? kalman.Momentum(i) : row.pHelix;
+        row.tof=tof.Result(i,row.pFit,row.fitAbsCharge);
+        if (row.pGen>0.) row.deltaPOverP = row.pFit/row.pGen-1.;
         if (chi2 && row.fitted) {
             row.chi2 = (**chi2).at(i);
             row.ndf = (**ndf).at(i);
@@ -294,9 +305,11 @@ struct Reconstruction {
 }
 
 std::string Run(const std::string& tracked, const std::string& policy, double bz,
-                const std::string& output)
+                const std::string& output, bool ionMode, double dEdxScale, double tofSigmaPs)
 {
     namespace fs = std::filesystem;
+    if (!(tofSigmaPs>=0.) || !std::isfinite(tofSigmaPs)) return "Invalid TOF time resolution";
+    if (!(dEdxScale>0.) || !std::isfinite(dEdxScale)) return "Invalid dE/dx response scale";
     if (policy!="cluster" && policy!="electron") return "Choose cluster or electron";
     if (!std::isfinite(bz) || bz==0.) return "Supply a nonzero axial field in tesla";
     TDirectory::TContext context;
@@ -321,7 +334,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
     Reconstruction fit{reader,*recoTree};
     const fs::path path(tracked);
     const auto stem = output.empty() ?
-        (path.parent_path()/(path.stem().string()+"_"+policy+"_performance")).string() : output;
+        (path.parent_path()/(path.stem().string()+"_"+policy+(ionMode ? "_ion_performance" : "_performance"))).string() : output;
     if (fs::exists(stem+".root")) return "Output already exists: "+stem+".root";
     const auto& figures = analyzer::figures;
     const auto figureStem = (figures/fs::path(stem).filename()).string();
@@ -329,7 +342,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
     fs::create_directories(figures,ec);
     if (ec) return "Cannot create "+figures.string()+": "+ec.message();
     std::vector<std::string> figureSuffixes = {"_generator.png","_efficiency.png","_resolution.png","_dedx.png",
-                                             "_pid_separation.png","_fit_quality.png","_resolution_pvalue.png"};
+                                             "_tof_separation.png","_pid_separation.png","_fit_quality.png","_resolution_pvalue.png"};
     if (fit.HasGenfit()) figureSuffixes.push_back("_resolution_genfit.png");
     for (const auto& suffix : figureSuffixes)
         if (fs::exists(figureStem+suffix)) return "Output already exists: "+figureStem+suffix;
@@ -376,6 +389,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
                                           *fit.radius,*fit.pitch,bz);
             if (!fit.Consistent(candidates.size()))
                 return "Inconsistent track properties at entry "+std::to_string(entry);
+            fit.tof.Read(eventID,tofSigmaPs,bz,*fit.fitted,*fit.radius,*fit.pitch,*fit.length);
             if (fit.pullXY) {
                 for (double x : **fit.pullXY) if (std::isfinite(x)) diagnostics.xy.Fill(x);
                 for (double z : **fit.pullZ) if (std::isfinite(z)) diagnostics.z.Fill(z);
@@ -408,9 +422,24 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
         TNamed("tracking",config->GetTitle()).Write();
         TNamed("policy",policy.c_str()).Write();
         TParameter<double>("BzTesla",bz).Write();
+        TNamed("performanceMode",ionMode ? "ion" : "elementary").Write();
+        if (ionMode) {
+            figureSuffixes.push_back("_dedx_ions.png");
+            figureSuffixes.push_back("_species.png");
+            if (fit.HasGenfit()) figureSuffixes.push_back("_ion_pid.png");
+            for (const auto& s:speciesList) {
+                if (std::none_of(rows.begin(),rows.end(),[&](const auto& r){return r.pdg==s.pdg;})) continue;
+                const std::string prefix=std::string("_")+s.key;
+                figureSuffixes.push_back(prefix+"_efficiency.png");
+                figureSuffixes.push_back(prefix+"_resolution.png");
+                if (fit.HasGenfit()) figureSuffixes.push_back(prefix+"_resolution_genfit.png");
+            }
+            for (const auto& suffix:figureSuffixes)
+                if (fs::exists(figureStem+suffix)) return "Output already exists: "+figureStem+suffix;
+        }
         generator.Plot(figureStem);
         diagnostics.Plot(figureStem);
-        Plot(rows,figureStem,policy,bz,different,tracks,fit.HasGenfit());
+        Plot(rows,figureStem,policy,bz,different,tracks,fit.HasGenfit(),ionMode,dEdxScale,tofSigmaPs);
         for (const auto& suffix : figureSuffixes)
             if (!fs::is_regular_file(figureStem+suffix) || !fs::file_size(figureStem+suffix))
                 return "Failed to write "+figureStem+suffix;

@@ -5,6 +5,8 @@
 #include <FieldManager.h>
 #include <MaterialEffects.h>
 #include <TGeoMaterialInterface.h>
+#include <TDatabasePDG.h>
+#include <TParticlePDG.h>
 #include <TDirectory.h>
 #include <TGeoManager.h>
 #include <TTree.h>
@@ -25,7 +27,7 @@ GenfitManager::~GenfitManager()
 
 void GenfitManager::Initialize(const std::filesystem::path& file, double bz,
                                const std::string& covariance, TPCFitOptions fit, int absPdg,
-                               double retryScale)
+                               double retryScale, bool ions)
 {
     if (geometry_ || gGeoManager || genfit::FieldManager::getInstance()->isInitialized() ||
         genfit::MaterialEffects::getInstance()->isInitialized())
@@ -35,8 +37,9 @@ void GenfitManager::Initialize(const std::filesystem::path& file, double bz,
     if (!std::isfinite(bz) || bz==0. || !std::isfinite(fit.readoutZ) ||
         !std::isfinite(fit.resolution) || fit.resolution<=0.)
         throw std::invalid_argument("Invalid GenFit field or resolution");
-    if (absPdg!=0 && absPdg!=211 && absPdg!=2212)
-        throw std::invalid_argument("GenfitAbsPdg must be 0, 211 or 2212");
+    if (!std::isfinite(fit.dEdxScale) || fit.dEdxScale<=0.)
+        throw std::invalid_argument("DEdxScale must be finite and positive");
+    if (absPdg) TPCParticleID::Lookup(absPdg);
     if (!std::isfinite(retryScale) || retryScale<1.)
         throw std::invalid_argument("GenfitRetryScale must be finite and at least 1");
     if (covariance=="cluster") model_=Model::Cluster;
@@ -51,6 +54,24 @@ void GenfitManager::Initialize(const std::filesystem::path& file, double bz,
         throw std::runtime_error("Expected a closed TGeo geometry in cm: "+file.string());
     bz_=bz;
     fit_=fit;
+    // Register once on the writer thread, before any RKTrackRep can dereference
+    // these entries. ROOT stores charge in thirds of the elementary charge.
+    auto* db=TDatabasePDG::Instance();
+    for (const auto& h:TPCParticleID::Species()) {
+        if (!h.IsIon()) continue;
+        for (int sign:{1,-1}) {
+            const int code=sign*h.absPdg;
+            auto* part=db->GetParticle(code);
+            if (!part) {
+                const std::string name=(sign<0 ? std::string("anti-") : std::string())+h.name;
+                part=db->AddParticle(name.c_str(),name.c_str(),h.massGeV,true,0.,
+                                     3*sign*h.z,"Ion",code);
+            }
+            if (!part || part->Charge()!=3*sign*h.z || std::abs(part->Mass()-h.massGeV)>1.e-4)
+                throw std::runtime_error("Incompatible ROOT ion entry "+std::to_string(code));
+        }
+    }
+    ions_=ions;
     absPdg_=absPdg;
     retryScale_=retryScale;
     field_=std::make_unique<genfit::ConstField>(0.,0.,10.*bz); // T to kG
@@ -81,15 +102,21 @@ LAMPSGenfitTrack GenfitManager::MakeTrack(const TPCHelixTrack& t,
                                          const std::vector<TPCHitCluster>& clusters,
                                          double seedScale) const
 {
+    const auto candidates=TPCParticleID::Candidates(t.dEdx,t.HelixRigidity(bz_),
+                                                    t.ChargeSign(bz_),absPdg_,ions_,fit_.dEdxScale);
+    return BuildTrack(t,clusters,candidates.front(),seedScale);
+}
+
+LAMPSGenfitTrack GenfitManager::BuildTrack(const TPCHelixTrack& t,
+                                           const std::vector<TPCHitCluster>& clusters,
+                                           const TPCParticleID& hypothesis,double seedScale) const
+{
     if (!field_) throw std::logic_error("Initialize GenfitManager first");
     if (!t.fitted || !(t.helix_r>0.) || std::abs(t.sense)!=1)
         throw std::invalid_argument("GenFit requires a fitted helix");
-    // Always seed from the helix, independently of the optional P20 correction.
-    const double p=t.HelixMomentum(bz_);
-    const int pdg=absPdg_ ? absPdg_ : TPCParticleID::FromDedx(t.dEdx,p,TPCGeometryManager::P20).absPdg;
-    // Scale only the seed. Keep the measured dE/dx hypothesis and hit sequence fixed.
-    LAMPSGenfitTrack result({t.PositionAt(0.),seedScale*p*t.DirectionAt(0.)},
-                             t.ChargeSign(bz_)*pdg);
+    const double p=seedScale*hypothesis.z*t.HelixRigidity(bz_);
+    LAMPSGenfitTrack result({t.PositionAt(0.),p*t.DirectionAt(0.)},
+                             t.ChargeSign(bz_)*hypothesis.absPdg);
     for (int index : t.clusterIndices) result.AddHit(MakeHit(clusters.at(index),index,t));
     return result;
 }
@@ -101,6 +128,13 @@ void GenfitManager::Bind(TTree& tree)
     tree.Branch("genfitSeedScale",&seedScale_);
     tree.Branch("genfitFirstP",&firstP_);
     tree.Branch("genfitPdg",&pdg_);
+    tree.Branch("genfitCharge",&charge_);
+    tree.Branch("genfitTrialOffset",&trialOffsets_);
+    tree.Branch("genfitTrialPdg",&trialPdg_);
+    tree.Branch("genfitTrialStatus",&trialStatus_);
+    tree.Branch("genfitTrialScore",&trialScore_);
+    tree.Branch("genfitTrialChi2Ndf",&trialChi2Ndf_);
+    tree.Branch("genfitTrialSeedScale",&trialScale_);
     tree.Branch("genfitX",&x_);
     tree.Branch("genfitY",&y_);
     tree.Branch("genfitZ",&z_);
@@ -120,41 +154,91 @@ std::size_t GenfitManager::Process(TPCEvent& event)
     initialStatus_.assign(n,0);
     for (auto* values : {&seedScale_,&firstP_,&x_,&y_,&z_,&px_,&py_,&pz_,&chi2_,&ndf_})
         values->assign(n,std::numeric_limits<double>::quiet_NaN());
+    charge_.assign(n,0);
+    trialOffsets_.assign(n+1,0);
+    trialPdg_.clear();
+    trialStatus_.clear();
+    trialScore_.clear();
+    trialChi2Ndf_.clear();
+    trialScale_.clear();
+    struct Trial {
+        int pdg=0, charge=0, status=0, initial=0;
+        double scale=1., firstP=NAN, chi2=NAN, ndf=NAN, score=NAN;
+        LAMPSGenfitTrack::State axis;
+    };
     std::size_t converged=0;
     for (size_t i=0; i<n; ++i) {
         auto& seed=event.tracks[i];
         seed.genfitP=TPCKalmanResult::missing;
+        seed.genfitCharge=0;
+        trialOffsets_[i+1]=trialOffsets_[i];
         if (!seed.fitted) continue;
-        auto attempt=[&](double scale) {
-            seedScale_[i]=scale;
-            bool fitted=false;
-            try {
-                auto track=MakeTrack(seed,event.clusters,scale);
-                pdg_[i]=track.Pdg();
-                if (!track.Fit()) return -1;
-                fitted=true;
-                firstP_[i]=track.ExtrapolateBy(0.).momentum.Mag();
-                const auto state=track.ExtrapolateToBeamAxis();
-                x_[i]=state.position.X();
-                y_[i]=state.position.Y();
-                z_[i]=state.position.Z();
-                px_[i]=state.momentum.X();
-                py_[i]=state.momentum.Y();
-                pz_[i]=state.momentum.Z();
-                chi2_[i]=track.Chi2();
-                ndf_[i]=track.Ndf();
-                seed.genfitP=state.momentum.Mag();
-                return 1;
-            } catch (const std::exception& error) {
-                std::cerr<<"GenFit event "<<event.eventID<<", track "<<i
-                         <<", seed scale "<<scale<<": "<<error.what()<<'\n';
-                return fitted ? -3 : -2;
+        const int sign=seed.ChargeSign(bz_);
+        const double rigidity=seed.HelixRigidity(bz_);
+        const auto hypotheses=TPCParticleID::Candidates(seed.dEdx,rigidity,sign,absPdg_,ions_,fit_.dEdxScale);
+        Trial best;
+        for (const auto& h:hypotheses) {
+            Trial trial;
+            trial.pdg=sign*h.absPdg;
+            trial.charge=sign*h.z;
+            auto attempt=[&](double scale) {
+                trial.scale=scale;
+                bool fitted=false;
+                try {
+                    auto track=BuildTrack(seed,event.clusters,h,scale);
+                    if (!track.Fit()) return -1;
+                    fitted=true;
+                    trial.chi2=track.Chi2();
+                    trial.ndf=track.Ndf();
+                    trial.firstP=track.ExtrapolateBy(0.).momentum.Mag();
+                    trial.axis=track.ExtrapolateToBeamAxis();
+                    return 1;
+                } catch (const std::exception& error) {
+                    std::cerr<<"GenFit event "<<event.eventID<<", track "<<i<<", PDG "
+                             <<trial.pdg<<", seed scale "<<scale<<": "<<error.what()<<'\n';
+                    return fitted ? -3 : -2;
+                }
+            };
+            trial.status=trial.initial=attempt(1.);
+            if ((trial.status==-1 || trial.status==-2) && h.absPdg!=211 && retryScale_>1.)
+                trial.status=attempt(retryScale_);
+            const double reduced=trial.ndf>0. ? trial.chi2/trial.ndf : NAN;
+            if (trial.status==1) {
+                // Compare the same hits and the original rigidity for every hypothesis.
+                // This ranking is a heuristic, not a calibrated fit probability.
+                double residual=0.;
+                if (seed.dEdx>0. && std::isfinite(seed.dEdx))
+                    residual=h.Distance(seed.dEdx,rigidity,TPCGeometryManager::P20,fit_.dEdxScale)/TPCParticleID::logWidth;
+                trial.score=reduced+residual*residual;
             }
-        };
-        status_[i]=initialStatus_[i]=attempt(1.);
-        if ((status_[i]==-1 || status_[i]==-2) && std::abs(pdg_[i])==2212 && retryScale_>1.)
-            status_[i]=attempt(retryScale_);
-        if (status_[i]==1) ++converged;
+            trialPdg_.push_back(trial.pdg);
+            trialStatus_.push_back(trial.status);
+            trialScore_.push_back(trial.score);
+            trialChi2Ndf_.push_back(reduced);
+            trialScale_.push_back(trial.scale);
+            // In the absence of any successful fit keep the nearest PID band.
+            if (!best.status || (trial.status==1 && (best.status!=1 || trial.score<best.score)))
+                best=trial;
+        }
+        trialOffsets_[i+1]=trialPdg_.size();
+        pdg_[i]=best.pdg;
+        seed.genfitCharge=charge_[i]=best.charge;
+        initialStatus_[i]=best.initial;
+        status_[i]=best.status;
+        seedScale_[i]=best.scale;
+        firstP_[i]=best.firstP;
+        if (best.status!=1) continue;
+        const auto& state=best.axis;
+        x_[i]=state.position.X();
+        y_[i]=state.position.Y();
+        z_[i]=state.position.Z();
+        px_[i]=state.momentum.X();
+        py_[i]=state.momentum.Y();
+        pz_[i]=state.momentum.Z();
+        chi2_[i]=best.chi2;
+        ndf_[i]=best.ndf;
+        seed.genfitP=state.momentum.Mag();
+        ++converged;
     }
     return converged;
 }

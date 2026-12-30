@@ -3,6 +3,7 @@
 #include "LAMPSParameterManager.hh"
 #include "TPCAnalysisManager.hh"
 #include "XiReconstruction.hh"
+#include "TPCTOF.hh"
 
 namespace analyzer {
 
@@ -13,6 +14,8 @@ struct AnalyzerParameterManager {
     void Load(const std::filesystem::path& config, const Overrides& overrides = {});
 
     std::string source, method, policy, condition;
+    double tofSigmaPs = tpc_performance::TOFMatcher::defaultSigmaPs;
+    std::string performanceMode = "elementary";
     double bz, mass, x, y, z, diffusionT, diffusionL;
     int workers, track, cluster, stride;
     long long entry, maxEvents;

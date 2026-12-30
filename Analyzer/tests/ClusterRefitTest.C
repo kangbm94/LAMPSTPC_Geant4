@@ -1,4 +1,5 @@
 #include "../src/TPCHitPropagator.cc"
+#include "../src/TPCHelixTrack.cc"
 #include "../src/TPCResolution.cc"
 #include "../src/TPCTrackFit.cc"
 #include "../src/TPCClusterRefit.cc"
@@ -35,7 +36,8 @@ int ClusterRefitTest()
     if (stats.attempts!=1 || stats.added!=2 || stats.contested!=2 || stats.failed ||
         tracks[0].clusterIndices!=original[0].clusterIndices || fit.clusterIndices.front()!=first ||
         fit.clusterIndices.back()!=last || !fit.fitted || fit.edep!=8. || fit.ndf!=11 ||
-        std::abs(fit.length-135.)>1. || std::abs(fit.dEdx*fit.length-8.)>1.e-8) return 1;
+        std::abs(fit.length-135.)>1. || fit.dEdx<=0. ||
+        fit.dEdx!=fit.TruncatedDEdx(clusters)) return 1;
     if (pass.Run(clusters,tracks).attempts) return 2;
     // A gap over half a turn cannot be unwrapped by the fit. Keep the input.
     clusters.resize(12);

@@ -21,6 +21,7 @@ private:
     static void GeneratePions(G4Event* event);
     static void GenerateProtons(G4Event* event);
     static void GenerateMixed(G4Event* event);
+    static void GenerateMixedIons(G4Event* event);
     static void GenerateXiPair(G4Event* event);
     void GenerateSinglePion(G4Event* event);
     void GenerateQMD(G4Event* event);

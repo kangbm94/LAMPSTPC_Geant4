@@ -1,4 +1,6 @@
 Policy       cluster   # cluster or electron
+Mode         elementary # elementary or ion
+TOFSigmaPs   300        # Gaussian time resolution in ps, 0 disables smearing
 # TPCPositionResolution
 Stride       25
 MaxEvents    0         # 0 processes all entries

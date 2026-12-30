@@ -93,7 +93,7 @@ std::shared_ptr<GenfitManager> TPCAnalysisManager::OpenGenfit() const
 #ifdef LAMPS_HAS_GENFIT
     if (liveGenfit_) return liveGenfit_;
     auto manager=std::make_shared<GenfitManager>();
-    manager->Initialize(genfit.geometry,energyLoss.bz,genfit.covariance,fit,genfit.absPdg,genfit.retryScale);
+    manager->Initialize(genfit.geometry,energyLoss.bz,genfit.covariance,fit,genfit.absPdg,genfit.retryScale,genfit.ions);
     return manager;
 #else
     throw std::runtime_error("GenFit requires the compiled Analyzer with LAMPS_WITH_GENFIT=ON");
@@ -259,10 +259,11 @@ void TPCAnalysisManager::Run(const std::string& input, const std::string& output
                << " maxSeedRms=" << recognition.options.maxSeedRms
                << " minClusters=" << recognition.options.minClusters
                << " maxMissingLayers=" << recognition.options.maxMissingLayers
+               << ' ' << TPCHelixTrack::dEdxMetadata
                << ' ' << fit.Metadata() << ' ' << (genfitManager ? "energyLoss=genfit" : energyLoss.Metadata());
         if (!genfit.geometry.empty()) {
             config<<std::setprecision(17)<<" genfitCovariance="<<genfit.covariance<<" genfitAbsPdg="<<genfit.absPdg
-                  <<" genfitBz="<<energyLoss.bz<<" genfitReference=beamAxis genfitRetryScale="<<genfit.retryScale;
+                  <<" genfitIons="<<genfit.ions<<" genfitBz="<<energyLoss.bz<<" genfitReference=beamAxis genfitRetryScale="<<genfit.retryScale;
             if (TNamed("genfitGeometry",fs::absolute(genfit.geometry).c_str()).Write()<=0)
                 throw std::runtime_error("Failed to write GenFit geometry reference");
         }

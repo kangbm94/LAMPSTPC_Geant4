@@ -3,9 +3,12 @@
 #include "TPCParticleID.hh"
 #include <SpacepointMeasurement.h>
 #include <TFile.h>
+#include <TDatabasePDG.h>
+#include <TParticlePDG.h>
 #include <TGeoManager.h>
 #include <TROOT.h>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 
 namespace {
@@ -100,10 +103,66 @@ void Exercise(GenfitManager& manager, const TPCEvent& event, bool exact)
              <<start.momentum.Mag()<<" GeV/c\n";
 }
 
+void CheckIons(const char* file)
+{
+    GenfitManager manager;
+    manager.Initialize(file,1.);
+    auto event=Example();
+    auto& t=event.tracks.front();
+    const double rigidity=t.HelixRigidity(1.);
+    const auto& gas=TPCGeometryManager::P20;
+    TTree tree("ions","Measured PID");
+    tree.SetDirectory(nullptr);
+    manager.Bind(tree);
+    for (const auto& h:TPCParticleID::Species()) {
+        if (!h.IsIon()) continue;
+        auto* part=TDatabasePDG::Instance()->GetParticle(h.absPdg);
+        Check(part && part->Charge()==3*h.z && std::abs(part->Mass()-h.massGeV)<1.e-5,
+              "Missing or incompatible ion in ROOT");
+        t.dEdx=100.*h.ExpectedLoss(rigidity,gas);
+        auto track=manager.MakeTrack(t,event.clusters);
+        Check(track.Pdg()==h.absPdg && track.Fit(),"Ion hypothesis fit");
+        const double p=track.ExtrapolateBy(0.).momentum.Mag();
+        Check(std::abs(p/(rigidity*h.z)-1.)<.04,"Incorrect ion momentum from rigidity");
+        Check(track.ExtrapolateToBeamAxis().momentum.Mag()>p,"Backward ion energy correction");
+        if (h.absPdg!=TPCParticleID::deuteron && h.absPdg!=TPCParticleID::alpha) continue;
+        Check(manager.Process(event)==1 && t.genfitCharge==h.z,"Incorrect d/He4 charge");
+        tree.Fill();
+    }
+    t.dEdx=100.*TPCParticleID::Lookup(TPCParticleID::alpha).ExpectedLoss(rigidity,gas);
+    t.clusterIndices.resize(2);
+    Check(manager.Process(event)==0 && t.genfitCharge==2 &&
+          std::abs(t.Momentum(1.)-2.*rigidity)<1.e-10,"Failed alpha fallback");
+    tree.Fill();
+    TTreeReader r(&tree);
+    using Ints=TTreeReaderValue<std::vector<int>>;
+    Ints pdg(r,"genfitPdg"),trial(r,"genfitTrialPdg"),offset(r,"genfitTrialOffset"),
+         status(r,"genfitTrialStatus");
+    TTreeReaderValue<std::vector<double>> score(r,"genfitTrialScore");
+    for (int code:{TPCParticleID::deuteron,TPCParticleID::alpha}) {
+        Check(r.Next() && pdg->at(0)==code && offset->at(0)==0 &&
+              size_t(offset->at(1))==trial->size(),"Stored ion choice or offsets");
+        std::set<int> successful;
+        double best=INFINITY;
+        int winner=0;
+        for (size_t j=0;j<trial->size();++j) {
+            if (status->at(j)!=1) continue;
+            successful.insert(trial->at(j));
+            if (score->at(j)<best) { best=score->at(j); winner=trial->at(j); }
+        }
+        Check(successful.count(TPCParticleID::deuteron) && successful.count(TPCParticleID::alpha)
+              && winner==code,"Missing pair fit or higher score selected");
+    }
+    Check(r.Next() && pdg->at(0)==TPCParticleID::alpha &&
+          std::all_of(status->begin(),status->end(),[](int v){return v==-1;}),"Failed ion trials");
+}
+
 void CheckPIDAndRetry(const char* file, double retry)
 {
     GenfitManager manager;
-    manager.Initialize(file,1.,"cluster",{},0,retry);
+    TPCFitOptions fit;
+    fit.dEdxScale=.80;
+    manager.Initialize(file,1.,"cluster",fit,0,retry);
     auto event=Example();
     auto& t=event.tracks.front();
     const auto& gas=TPCGeometryManager::P20;
@@ -151,6 +210,7 @@ try {
     const char* name="genfit-test-geometry.root";
     Geometry(name);
     const auto event=Example();
+    CheckIons(name);
     CheckPIDAndRetry(name,1.);
     CheckPIDAndRetry(name,1.5);
     for (std::string model : {"cluster","constant","adaptive"}) {

@@ -1,4 +1,5 @@
 #include "AnalyzerParameterManager.hh"
+#include "TPCParticleID.hh"
 
 namespace analyzer {
 void AnalyzerParameterManager::Load(const std::filesystem::path& config, const Overrides& overrides)
@@ -33,6 +34,7 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     p.fit.readoutZ = get("TRACKING","ReadoutZ");
     p.recover = flag("PropagationSearch");
     const auto& tracking=files.Section("TRACKING");
+    if (tracking.Has("DEdxScale")) p.fit.dEdxScale=number("TRACKING","DEdxScale");
     if (tracking.Has("BadClusterRemoval")) p.removal.enabled=flag("BadClusterRemoval");
     if (tracking.Has("MaxClusterPull")) p.removal.maxPull=number("TRACKING","MaxClusterPull");
     p.propagation.extension = number("TRACKING","Extension",true);
@@ -59,14 +61,17 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     if (p.energyLoss=="genfit" && p.genfit.geometry.empty())
         throw std::runtime_error("GenFit requires TRACKING.GenfitGeometry pointing to a TGeo file");
     if (tracking.Has("GenfitCovariance")) p.genfit.covariance=tracking.Get("GenfitCovariance").text;
+    if (tracking.Has("GenfitIons")) p.genfit.ions=flag("GenfitIons");
     if (tracking.Has("GenfitAbsPdg")) p.genfit.absPdg=tracking.Get("GenfitAbsPdg");
     if (tracking.Has("GenfitRetryScale")) p.genfit.retryScale=number("TRACKING","GenfitRetryScale");
     if (!(p.genfit.retryScale>=1.) || !std::isfinite(p.genfit.retryScale))
         throw std::runtime_error("GenfitRetryScale must be finite and at least 1");
     if (p.genfit.covariance!="cluster" && p.genfit.covariance!="adaptive" && p.genfit.covariance!="constant")
         throw std::runtime_error("GenfitCovariance must be cluster, adaptive or constant");
-    if (p.genfit.absPdg!=0 && p.genfit.absPdg!=211 && p.genfit.absPdg!=2212)
-        throw std::runtime_error("GenfitAbsPdg must be 0, 211 or 2212");
+    if (p.genfit.absPdg) {
+        try { TPCParticleID::Lookup(p.genfit.absPdg); }
+        catch (const std::invalid_argument& e) { throw std::runtime_error(std::string("GenfitAbsPdg: ")+e.what()); }
+    }
     p.entry = get("DISPLAY","Entry");
     p.track = get("DISPLAY","Track");
     p.cluster = get("DISPLAY","Cluster");
@@ -75,6 +80,12 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     p.y = get("DISPLAY","Y");
     p.z = get("DISPLAY","Z");
     p.policy = get("PERFORMANCE","Policy").text;
+    if (files.Section("PERFORMANCE").Has("TOFSigmaPs"))
+        p.tofSigmaPs=number("PERFORMANCE","TOFSigmaPs",true);
+    if (files.Section("PERFORMANCE").Has("Mode"))
+        p.performanceMode=get("PERFORMANCE","Mode").text;
+    if (p.performanceMode!="elementary" && p.performanceMode!="ion")
+        throw std::runtime_error("PERFORMANCE.Mode must be elementary or ion");
     p.stride = get("PERFORMANCE","Stride");
     p.maxEvents = get("PERFORMANCE","MaxEvents");
     p.diffusionT = number("PERFORMANCE","DiffusionT",true);
@@ -83,7 +94,7 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     p.xi.lambdaWindow = number("XI","LambdaWindow");
     p.xi.xiWindow = number("XI","XiWindow");
     p.xi.pidAmbiguity = number("XI","PidAmbiguity",true);
-    p.xi.pidScale = number("XI","PidScale");
+    p.xi.pidScale = get("XI","PidScale").text=="tracking" ? p.fit.dEdxScale : number("XI","PidScale");
     p.xi.baryonSearch = number("XI","BaryonSearch",true);
 
     if (p.bz==0) throw std::runtime_error("FIELD.Bz must be nonzero");

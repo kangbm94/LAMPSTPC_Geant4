@@ -19,7 +19,7 @@ struct Cuts {
     double lambdaWindow = 0.015;
     double xiWindow = 0.025;
     double pidAmbiguity = 0.25; // maximum difference in absolute log residuals
-    double pidScale = 0.80;     // measured dE/dx relative to the P20 mean
+    double pidScale = tpc_p20::defaultDEdxScale;     // measured dE/dx relative to the P20 mean
     double baryonSearch = 100.; // mm along the measured arc, 0 disables the retry
 };
 

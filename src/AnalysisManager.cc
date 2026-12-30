@@ -50,6 +50,14 @@ void AnalysisManager::CreateEventBranches()
     tree->Branch("genX", &genX);
     tree->Branch("genY", &genY);
     tree->Branch("genZ", &genZ);
+    tree->Branch("TargetPDG", &targetPDG);
+    tree->Branch("TargetTrackID", &targetTrackID);
+    tree->Branch("TargetPx", &targetPx);
+    tree->Branch("TargetPy", &targetPy);
+    tree->Branch("TargetPz", &targetPz);
+    tree->Branch("TargetX", &targetX);
+    tree->Branch("TargetY", &targetY);
+    tree->Branch("TargetZ", &targetZ);
     tof.Branch(tree);
     tpc.Branch(tree, "");
     diffusion = gParamManager.GEOM.Diffusion();
@@ -434,31 +442,45 @@ void AnalysisManager::EndOfEvent(const G4Event* anEvent)
 	{
 		ToFHC=dynamic_cast<LAMPSTOFHitsCollection*>(HCTE->GetHC(colIdToF));
 	}
-	if (!TargetHC || !ToFHC || TargetHC->entries() > buf_size) {
+	if (!TargetHC || !ToFHC) {
 		G4Exception("AnalysisManager::EndOfEvent", "LAMPSMC001", FatalException,
-		            "Missing hit collection or too many target hits for the QMDB buffers.");
+		            "Missing target or TOF hit collection.");
 		return;
 	}
-	int TargetNH=TargetHC->entries();
-	TargetHit *TargetHit;
-	QMDBnp = TargetNH;
-	for(int i = 0;i<TargetNH;++i){
-		TargetHit=(*TargetHC)[i];
-		seg=TargetHit->GetSegmentID();
-		pid=TargetHit->GetPartID();
-		G4ThreeVector Pos=TargetHit->GetPos();
-		G4ThreeVector Mom=TargetHit->GetMom();
-		QMDBpx[i]=Mom.x();
-		QMDBpy[i]=Mom.y();
-		QMDBpz[i]=Mom.z();
-		QMDBx[i]=Pos.x();
-		QMDBy[i]=Pos.y();
-		QMDBz[i]=Pos.z();
-		ntr=TargetHit->GetTrackNo();
-		nev=TargetHit->GetEvtNo();
-		QMDBpid[i]=TargetHit->GetPartID();
-		QMDBtr[i]=ntr;
-	}
+    const auto nTarget = TargetHC->entries();
+    targetPDG.resize(nTarget);
+    targetTrackID.resize(nTarget);
+    targetPx.resize(nTarget);
+    targetPy.resize(nTarget);
+    targetPz.resize(nTarget);
+    targetX.resize(nTarget);
+    targetY.resize(nTarget);
+    targetZ.resize(nTarget);
+    for (std::size_t i = 0; i < nTarget; ++i) {
+        auto* hit = (*TargetHC)[i];
+        const auto pos = hit->GetPos();
+        const auto mom = hit->GetMom();
+        targetPDG[i] = hit->GetPartID();
+        targetTrackID[i] = hit->GetTrackNo();
+        targetPx[i] = mom.x() / GeV;
+        targetPy[i] = mom.y() / GeV;
+        targetPz[i] = mom.z() / GeV;
+        targetX[i] = pos.x() / mm;
+        targetY[i] = pos.y() / mm;
+        targetZ[i] = pos.z() / mm;
+
+        // Preserve the legacy capacity and native Geant4 units (MeV/c, mm).
+        if (QMDBnp == buf_size) continue;
+        const int j = QMDBnp++;
+        QMDBpid[j] = targetPDG[i];
+        QMDBtr[j] = targetTrackID[i];
+        QMDBpx[j] = mom.x();
+        QMDBpy[j] = mom.y();
+        QMDBpz[j] = mom.z();
+        QMDBx[j] = pos.x();
+        QMDBy[j] = pos.y();
+        QMDBz[j] = pos.z();
+    }
     // Existing QMD readers use 300-element buffers. Keep their layout while
     // storing every hit in the variable-length TOF vectors.
     if (ToFHC->entries() > buf_size) {

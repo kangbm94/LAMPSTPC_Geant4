@@ -141,8 +141,8 @@ std::string LAMPSParameterManager::GeneratorParameters::Mode() const
     const auto& mode = Get("Mode");
     if (mode.text == "spherical") return "pion"; // Original random-pion mode.
     if (mode.text == "pion" || mode.text == "proton" || mode.text == "mixed" ||
-        mode.text == "xi" || mode.text == "single") return mode.text;
-    throw std::runtime_error(mode.location + ": expected pion, proton, mixed, xi or single");
+        mode.text == "mixed_ions" || mode.text == "xi" || mode.text == "single") return mode.text;
+    throw std::runtime_error(mode.location + ": expected pion, proton, mixed, mixed_ions, xi or single");
 }
 
 LAMPSParameterManager::RunSettings

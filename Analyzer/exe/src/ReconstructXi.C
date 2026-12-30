@@ -407,7 +407,7 @@ std::string Run(const std::string& tracked, const std::string& output, double bz
 
 void ReconstructXi(const char* tracked="Out/xi_tracked.root", const char* output="",
                    double bz=1., double maxDca=10., double lambdaWindow=.015, double xiWindow=.025,
-                   double pidAmbiguity=.25, double pidScale=.80, double baryonSearch=100.)
+                   double pidAmbiguity=.25, double pidScale=tpc_p20::defaultDEdxScale, double baryonSearch=100.)
 {
     const auto error = xi_reco::Run(tracked,output,bz,
         {maxDca,lambdaWindow,xiWindow,pidAmbiguity,pidScale,baryonSearch});

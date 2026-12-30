@@ -1,10 +1,41 @@
 #include "../include/TPCHelixTrack.hh"
+#include "../../include/LAMPSPadGeometry.hh"
 #include <algorithm>
 #include <cmath>
+
+double TPCHelixTrack::TruncatedDEdx(const std::vector<TPCHitCluster>& clusters) const
+{
+    struct Sample { double energy, path, loss; };
+    std::vector<Sample> samples;
+    samples.reserve(clusterIndices.size());
+    const double transverse = std::abs(std::cos(helix_dz));
+    for (int index : clusterIndices) {
+        const auto& c = clusters.at(index);
+        // Local tangent projected onto the radial normal of the sensitive layer.
+        // A merged sector-boundary cluster represents one crossing.
+        const double projection = transverse*std::cos(Incidence(c));
+        if (!(projection > 1.e-12) || !(c.edep > 0.) || !std::isfinite(c.edep)) continue;
+        const double path = lamps_pad::padLength/projection;
+        samples.push_back({c.edep,path,c.edep/path});
+    }
+    if (samples.empty()) return 0.; // unavailable to PID
+    std::sort(samples.begin(),samples.end(),[](const Sample& a,const Sample& b) {
+        return a.loss < b.loss;
+    });
+    const auto keep = std::max<std::size_t>(1,4*samples.size()/5);
+    double energy = 0., path = 0.;
+    for (std::size_t i=0;i<keep;++i) {
+        energy += samples[i].energy;
+        path += samples[i].path;
+    }
+    return energy/path;
+}
 
 bool TPCHelixTrack::Initialize(const std::vector<TPCHitCluster>& clusters)
 {
     kalman = {};
+    genfitCharge = 0;
+    genfitP = TPCKalmanResult::missing;
     fitted = fitConverged = false;
     fitIterations = 0;
     ndf = 0;
@@ -65,7 +96,7 @@ bool TPCHelixTrack::Initialize(const std::vector<TPCHitCluster>& clusters)
     helix_z0 = (sumZ-slope*sumS)/n;
     helix_dz = std::atan(slope);
     length = s.back()*std::hypot(1.,slope);
-    dEdx = edep/length;
+    dEdx = TruncatedDEdx(clusters);
     double sum2 = 0.;
     for (int i = 0; i < n; ++i) {
         const auto& p = point(i);

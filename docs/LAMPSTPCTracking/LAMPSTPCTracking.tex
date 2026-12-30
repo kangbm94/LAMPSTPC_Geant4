@@ -61,7 +61,7 @@ residuals in the transverse plane and along \(z\).
 cluster at a time and refit the helix. If assignment is enabled, add
 compatible free clusters afterward and refit the affected tracks.
 \item \textbf{Energy loss correction.} By default, GenFit accounts for
-material along the path and estimates momentum at the first fitted point.
+material along the path and estimates momentum at closest approach to the beam axis.
 \item \textbf{ROOT output.} Save the cluster assignments, helix parameters,
 fit quality and correction status together with the momentum estimates.
 \end{enumerate}
@@ -210,7 +210,7 @@ Disabling both steps preserves the original cluster assignments.
 
 The fitted helix gives one momentum over the measured arc. The default
 GenFit refit uses the final cluster list to estimate the momentum at
-the first measurement. Section~\ref{sec:energy} describes that refit.
+closest approach to the beam axis. Section~\ref{sec:energy} describes that refit.
 
 \newpage
 \subsection{Track following}\label{sec:following}
@@ -776,9 +776,9 @@ position before interpreting a shift as a fit bias.
 A helix describes the track with one curvature. As a particle loses energy
 in the detector, its momentum decreases and its trajectory bends more
 strongly in the same magnetic field. A fit that accounts for this change
-can estimate a different momentum at each measurement. LAMPS reports
-the result at the \textbf{first fitted measurement} and retains the global
-helix for comparison.
+can estimate a different momentum at each measurement. GenFit reports momentum
+at \textbf{closest approach to the beam axis}. The global helix remains
+available for comparison.
 
 \begin{data}
 \begin{tabularx}{\linewidth}{@{}lX@{}}
@@ -800,10 +800,10 @@ and a single curvature throughout the measured arc.\\
 simulation and supply the same signed axial magnetic field separately.
 The field determines the momentum scale and the relation between bending
 and charge sign.
-\item \textbf{Choose a mass.} The standard GenFit setup assumes a singly
-charged pion. For a proton sample choose the proton mass. The same
-hypothesis applies to every track in a run. With mixed species, repeat
-the fit under each hypothesis to examine the sensitivity to mass.
+\item \textbf{Choose a mass.} Compare measured \(dE/dx\) with the pion
+and proton bands in P20 at the helix momentum. Choose the closer band
+in log space. Missing \(dE/dx\) defaults to a pion. The charge sign
+follows the curvature and field.
 \item \textbf{Check the flight order.} Start with the final helix and
 its ordered clusters, including any recovered points. Verify the direction
 for curling or fragmented tracks. Reversing a track exchanges the ends
@@ -815,11 +815,10 @@ Use one correction per track. GenFit already includes a Kalman filter.
 The separate P20 filter is an alternative. Neither changes which clusters
 belong to the track or uses the simulated owner to select its mass.
 
-Check convergence before using the momentum. A successful GenFit result
-requires a converged fit, no failed points, a finite \(\chi^2\) and positive
-degrees of freedom. For a failed refit the performance analysis falls back
-to the helix. Exclude those cases from a comparison of the two fits and
-report their count separately.
+A slowing proton can have a helix momentum too low to traverse the
+measured arc. If the proton fit fails, retry once with \(1.5\) times the
+seed momentum. The mass, direction and clusters stay fixed. If the fit
+or extrapolation fails, use the helix and count the fallback separately.
 
 \subsubsection{Measurement uncertainty in GenFit}
 By default GenFit takes the nominal cluster covariance from
@@ -831,10 +830,10 @@ contribute a separate uncertainty between measurements
 (Section~\ref{sec:filter}).
 
 \example{Where the estimate applies}
-The change from the helix momentum reflects both material transport
-and a new fit to the clusters. To estimate the production momentum,
-propagate from the first measurement to the production point through
-the intervening material.
+From the first fitted hit, propagate through material to the local
+minimum of \(x^2+y^2\). The beam line fixes neither \(z\) nor the
+distance of closest approach. This estimates the production momentum
+of a primary. A displaced decay requires its own vertex estimate.
 
 \medskip\noindent
 Appendix~\ref{sec:trackingcode} covers the tracking code and GenFit APIs.
@@ -986,10 +985,10 @@ largest combined pull above 4, refits and repeats while at least six
 clusters would remain (Section~\ref{sec:recovery}). Assignment of free
 clusters is off.
 
-GenFit uses the detector material geometry, nominal cluster covariance
-and a \textbf{pion mass hypothesis for every track}, including protons.
-The species labels in the table come from simulation and serve only to
-evaluate the results.
+GenFit uses the nominal cluster covariance. It selects a pion or proton
+mass from \(dE/dx\) and helix momentum, then extrapolates to closest
+approach to the beam axis. Failed proton fits get one retry
+(Section~\ref{sec:beamaxis}). Truth labels enter only the evaluation.
 
 \begin{data}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
@@ -1047,16 +1046,16 @@ Both efficiencies round to \(81.84\%\).
 
 \newpage
 \subsection{Momentum resolution}\label{sec:momperf}
-Of the 118,357 matched primaries, 118,352 have both a helix and a
-successful GenFit estimate. We exclude the five failed corrections
-from both columns. For split tracks, the candidate with
-the most votes for the primary wins. A tie favors the smaller total
-vote count. Both fits use that candidate.
+Of 118,357 matched primaries, 117,974 have both a helix estimate and a
+successful GenFit estimate at the beam axis. We exclude the 383 failed
+corrections from both distributions. For split tracks we take the
+candidate with the most votes for the primary, breaking ties in favor
+of fewer total votes. Both fits use that candidate.
 
 The plots show the central 68\% half-width of
 \((p_{\rm rec}-p_{\rm gen})/p_{\rm gen}\) as defined in
-Section~\ref{sec:truth}. The reference is the generated momentum at
-production. GenFit reports momentum at the first fitted measurement.
+Section~\ref{sec:truth}. The reference is the momentum at production.
+
 \begin{center}
 \includegraphics[width=.99\linewidth]{MixedResolution.pdf}
 \end{center}
@@ -1069,29 +1068,85 @@ in the momentum panel.\par}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
 Sample & Pairs & Helix \(\sigma_{68}\) & GenFit \(\sigma_{68}\)\\ \midrule
-Charged pions & 59,194 & 3.74\% & 3.42\%\\
-Protons & 59,158 & 5.92\% & 5.66\%\\ \midrule
-All species & 118,352 & 4.75\% & 4.43\%\\
+Charged pions & 59,192 & 3.74\% & 3.42\%\\
+Protons & 58,782 & 5.75\% & 3.85\%\\ \midrule
+All species & 117,974 & 4.68\% & 3.65\%\\
 \bottomrule
 \end{tabular*}
 \end{data}
-\noindent GenFit reduces the combined width by 0.32 percentage points.
-Both species show a narrower distribution overall. For protons below
-\(0.3\unit{GeV}/c\), however, the width increases from \(11.30\%\)
-to \(11.42\%\) across 11,887 pairs.
+\noindent GenFit reduces the combined width by 1.03 percentage points.
+The largest improvement is for slow protons. For the 11,512 paired
+protons below \(0.3\unit{GeV}/c\), the width falls from \(10.07\%\)
+to \(3.14\%\).
 
 \example{Measured arc length}
-A short arc gives weak curvature constraints. The GenFit width is
-\(23.8\%\) for lengths of 130--260 mm and \(2.8\%\) for 390--520 mm.
-The shortest tracks can have fractional widths above \(100\%\).
-The aggregate width includes all these tracks. Only one primary was matched in the lowest \(\cos\theta\) bin.
+Short arcs constrain curvature poorly. The GenFit width falls from
+\(159.6\%\) below 130 mm to \(21.7\%\) at 130--260 mm and \(2.6\%\)
+at 390--520 mm. The combined width includes the shortest tracks.
 
-\example{Effect of outlier rejection}
-Including the helix fallback for failed GenFit corrections, the
-overall width fell from \(4.86\%\) to \(4.43\%\). To isolate changes in
-the fit from changes in matching, we also compared the 118,281 primaries
-matched to the same track in both runs. Their width fell from \(4.85\%\)
-to \(4.42\%\).
+\example{Effect of failed fits}
+Requiring both estimates excludes 380 protons and three pions.
+Keeping their helix momenta gives an overall width of \(3.68\%\).
+Section~\ref{sec:beamaxis} uses this inclusive sample to compare
+the mass choice, extrapolation and retry.
+
+\example{Outlier rejection in the fixed-pion benchmark}
+With a pion mass and momentum evaluated at the first hit, outlier
+removal reduced the width from \(4.86\%\) to \(4.43\%\) including
+fallbacks. For the 118,281 primaries matched to the same track in both
+runs, it fell from \(4.85\%\) to \(4.42\%\).
+
+\newpage
+\subsection{Beam-axis momentum and proton retry}\label{sec:beamaxis}
+We repeated the refit with the same clusters and track matches. The
+first step chooses a pion or proton mass using the measured \(dE/dx\)
+and helix momentum. The second propagates the fit to closest approach
+to the beam axis, leaving \(z\) free. The last retries a failed proton
+fit once with a seed momentum increased by 50\%. None of these steps
+uses the generated particle identity, momentum or production point.
+
+\begin{data}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Momentum resolution \(\sigma_{68}\)} & Helix\\
+Estimate & All & Pions & Protons & fallbacks\\ \midrule
+Helix & 4.75\% & 3.74\% & 5.93\% & ---\\
+Pion mass, first hit & 4.43\% & 3.42\% & 5.66\% & 5\\
+\(dE/dx\), first hit & 4.27\% & 3.42\% & 5.18\% & 976\\
+\(dE/dx\), beam axis & 3.75\% & 3.42\% & 4.05\% & 976\\
+\(dE/dx\), beam axis with retry & 3.68\% & 3.42\% & 3.91\% & 383\\
+\bottomrule
+\end{tabular*}
+\end{data}
+\noindent Each row includes all 118,357 matched primaries. Failed
+corrections retain the helix estimate. This keeps the comparison
+sensitive to tracks that become usable after a retry.
+
+\example{Does the retry restore the correct momentum?}
+Of 974 retried fits, 593 succeeded. Of those, 575 had an absolute
+momentum error below 5\%. Across the 593 recovered tracks, the median absolute fractional error
+fell from 37.88\% for the helix to 1.18\% for GenFit.
+The retry left every initially successful fit unchanged.
+
+\example{Slow protons}
+For the 5,293 protons with generated momentum below
+\(200\unit{MeV}/c\), the number of failed corrections fell from
+954 to 364. With the beam-axis estimate, the retry reduced
+\(\sigma_{68}\) from 16.71\% to 3.37\%. The median absolute error
+fell from 2.66\% to 2.05\%. The fraction of tracks underestimated
+by more than 20\% fell from 18.25\% to 7.16\%. As a result, the 16th
+percentile moved from \(-30.42\%\) to \(-3.68\%\), while the 84th
+percentile stayed near \(+3\%\). This explains the large change in
+\(\sigma_{68}\) despite the smaller change in median absolute error.
+
+\example{Independent check}
+The seed scale was selected on the original mixed sample.
+A new sample of 500 mixed events gave 6,047 matched primaries.
+The retry reduced failures from 61 to 15. All 46 recovered tracks
+had an absolute momentum error below 5\%. The overall width fell
+from 3.76\% to 3.65\%. These results apply to primaries from the
+beam axis. They do not measure momentum resolution at displaced
+decay vertices.
 
 \newpage
 \subsection{Track purity}\label{sec:purity}
@@ -1183,18 +1238,23 @@ width. Horizontal bars span the bin. Vertical bars give the central
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
 \toprule
 Fitted momentum (\(\mathrm{GeV}/c\)) & Mean and standard deviation & Median and \(\sigma_{68}\)\\ \midrule
-0.25--0.30 & 5.34 & 9.05\\
-0.50--0.55 & 3.24 & 6.76\\
-0.80--0.85 & 2.06 & 3.63\\
+0.25--0.30 & 5.41 & 8.81\\
+0.50--0.55 & 3.26 & 6.77\\
+0.80--0.85 & 2.03 & 3.63\\
 0.95--1.00 & 1.77 & 2.82\\
 \bottomrule
 \end{tabular*}
 \end{data}
 \noindent The bands approach each other as momentum increases.
-At \(0.50\)--\(0.55\unit{GeV}/c\), outlier rejection increased the
-mean-based separation from 2.59 to 3.24 and the median-based estimate
-from 5.63 to 6.76. Long tails broaden the standard deviations.
-Neither estimate is a misidentification probability.
+Long tails broaden the standard deviations. The measured \(dE/dx\)
+also influences the mass used by GenFit and hence the momentum bin.
+These widths describe the separation of the two simulated populations.
+A misidentification rate requires a specific PID decision rule.
+
+\example{Outlier rejection in the fixed-pion benchmark}
+At \(0.50\)--\(0.55\unit{GeV}/c\), removal raised the mean-based separation
+from 2.59 to 3.24 and the median-based value from 5.63 to 6.76.
+That comparison used momentum at the first hit.
 
 \section*{Acknowledgements}
 \addcontentsline{toc}{section}{Acknowledgements}
@@ -1355,8 +1415,10 @@ Parameter & Default & Meaning \\ \midrule
 \code{kalman} for the P20 filter, or \code{off} for the helix alone.\\
 \code{MassGeV} & 0 & P20 filter only. Zero selects a pion or proton using
 \(dE/dx\). A positive value fixes the mass in \(\mathrm{GeV}/c^2\).\\
-\code{GenfitAbsPdg} & 211 & Choose a pion (211) or proton (2212).
-The field and curvature determine the charge sign.\\
+\code{GenfitAbsPdg} & 0 & Use \(dE/dx\) to select a pion or proton.
+Fix the hypothesis with 211 or 2212 respectively.\\
+\code{GenfitRetryScale} & 1.5 & Multiply the momentum seed on the
+second proton attempt. Set to 1 to disable retries.\\
 \code{GenfitCovariance} & \code{cluster} & Use the stored cluster covariance,
 including the \(xy\) term. With \code{adaptive}, scale the track-dependent
 widths by \code{Resolution}. With \code{constant}, use \code{Resolution}
@@ -1619,7 +1681,7 @@ void TrackFile(const std::string& input, const std::string& output,
     tracker.energyLoss.bz = 1.;              // signed field in tesla
     tracker.genfit.geometry = geometry;
     tracker.genfit.covariance = "cluster";
-    tracker.genfit.absPdg = 211;
+    tracker.genfit.absPdg = 0;            // pion/proton from dE/dx
     tracker.Run(input, output, "auto");
 }
 \end{Verbatim}
@@ -1833,7 +1895,7 @@ each run. The tracker places it under \code{Analyzer/out/TPCTrack/}.
 Analyzer/bin/TPCTrack build/Out/pions.root -o pions_genfit.root \
   --set FIELD.Bz=1.0 --set TRACKING.EnergyLossCorrection=genfit \
   --set TRACKING.GenfitGeometry=param/Geometry/LAMPSGeometry.root \
-  --set TRACKING.GenfitCovariance=cluster --set TRACKING.GenfitAbsPdg=211
+  --set TRACKING.GenfitCovariance=cluster --set TRACKING.GenfitAbsPdg=0
 \end{Verbatim}
 \noindent For repeated runs, edit \code{Analyzer/param/tracking.param}.
 A relative geometry path in the file starts at the manifest directory.
@@ -1856,10 +1918,11 @@ t->Draw("pGF", "genfitStatus==1");
 \begin{tabularx}{\linewidth}{@{}lX@{}}
 \toprule
 Track-indexed branches & Meaning \\ \midrule
-\code{genfitStatus} & \(1\) converged, \(0\) missing helix fit,
-\(-1\) unsuccessful fit, \(-2\) exception. Failed state values are NaN.\\
-\code{genfitPdg} & Signed particle hypothesis used for the refit.\\
-\code{genfitX}, \code{genfitY}, \code{genfitZ} & First fitted position in mm.\\
+\code{genfitStatus} & \(1\) success, \(0\) no helix, \(-1\) fit failure,
+\(-2\) fit exception, \(-3\) extrapolation failure.\\
+\code{genfitInitialStatus}, \code{genfitSeedScale} & First status and final seed factor.\\
+\code{genfitPdg}, \code{genfitFirstP} & Signed hypothesis and first-hit momentum in GeV/\(c\).\\
+\code{genfitX}, \code{genfitY}, \code{genfitZ} & Closest approach to the beam line in mm.\\
 \code{genfitPx}, \code{genfitPy}, \code{genfitPz} & Momentum at that point in GeV/\(c\).\\
 \code{genfitChi2}, \code{genfitNdf} & GenFit \(\chi^2\) and degrees of freedom.\\
 \bottomrule
@@ -1882,16 +1945,14 @@ extrapolation. Use a single manager for the geometry and field.
 \toprule
 \code{GenfitManager} method & Contract\\ \midrule
 \code{Initialize} & Pass the geometry path and signed \(B_z\) in tesla.
-Optional arguments are the covariance model, fit options and absolute
-PDG code, in that order. Use 211 for pions (default) or 2212 for
-protons. The manager imports TGeo and converts tesla to kilogauss.\\
+Optional arguments are covariance model, fit options, absolute
+PDG code (0 for \(dE/dx\)) and retry scale (1.5 by default).\\
 \code{MakeHit(cluster, id, seed)} & Return a \code{LAMPSGenfitHit}
 with event cluster index \code{id}, layer, position, energy and
 \(3\times3\) covariance.\\
 \code{MakeTrack(seed, clusters)} & Return a \code{LAMPSGenfitTrack} with
-the fitted helix's position, tangent and momentum at the first projection.
-Charge follows curvature and field polarity. The assigned hits are already
-in flight order. Call \code{Fit()} before extrapolating.\\
+the helix seed and ordered hits. An optional third argument scales
+the seed momentum. Call \code{Fit()} before extrapolating.\\
 \code{Bind(tree)} & Attach the manager's output vectors to the tree once
 before the event loop.\\
 \code{Process(event)} & Refit the event's fitted helices, populate the
@@ -1914,7 +1975,8 @@ false if the fit fails its quality checks. Success requires convergence,
 no failed points, finite \(\chi^2\) and positive degrees of freedom.
 Check \code{IsFitted()} before reading \code{Chi2()} or \code{Ndf()}.
 Direct calls can throw on invalid input or propagation errors. The
-event manager records a per-track exception as status \(-2\).
+manager calls \code{ExtrapolateToBeamAxis()} on a successful fit.
+Only \code{Process} handles retries automatically.
 
 \subsubsection{Choosing the measurement covariance}
 \begin{data}

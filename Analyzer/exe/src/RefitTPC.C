@@ -33,7 +33,7 @@ struct Reader {
       sense{r,"helix_sense"},fitted{r,"trackFitted"},ndf{r,"trackNdf"};
     TTreeReaderValue<std::vector<std::string>> method{r,"trackMethod"};
     D cx{r,"helix_cx"},cy{r,"helix_cy"},radius{r,"helix_r"},phi{r,"helix_phi0"},
-      z0{r,"helix_z0"},pitch{r,"helix_dz"},length{r,"trackLength"},loss{r,"trackdEdx"},
+      z0{r,"helix_z0"},pitch{r,"helix_dz"},length{r,"trackLength"},
       edep{r,"trackEdep"},rms{r,"trackSeedRms"},seed{r,"trackSeedChi2"},chi2{r,"trackChi2"};
 
     std::unique_ptr<I> iterations,converged;
@@ -56,14 +56,16 @@ struct Reader {
             t.fitConverged=converged ? (**converged).at(i) : t.fitted;
             t.helix_cx=cx->at(i); t.helix_cy=cy->at(i); t.helix_r=radius->at(i);
             t.phi0=phi->at(i); t.sense=sense->at(i); t.helix_z0=z0->at(i); t.helix_dz=pitch->at(i);
-            t.edep=edep->at(i); t.length=length->at(i); t.dEdx=loss->at(i);
+            t.edep=edep->at(i); t.length=length->at(i);
+            // Recompute even when the recovery pass leaves this track untouched.
+            t.dEdx=t.TruncatedDEdx(event.clusters);
             t.seedRms=rms->at(i); t.seedChi2=seed->at(i); t.chi2=chi2->at(i); t.ndf=ndf->at(i);
         }
     }
 };
 
 std::string Run(const std::string& input,const std::string& output,TPCClusterRefit pass,
-                const GenfitSettings& genfit={})
+                const GenfitSettings& genfit={}, double dEdxScale=tpc_p20::defaultDEdxScale)
 {
     TDirectory::TContext context;
     TFile source(input.c_str(),"READ");
@@ -78,21 +80,22 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
     if (!(p.extension>=0.) || !(p.xyTolerance>0.) || !(p.zTolerance>0.) ||
         !std::isfinite(p.extension+p.xyTolerance+p.zTolerance)) return "Invalid propagation limits";
     pass.fit=TPCFitOptions::FromMetadata(config->GetTitle());
+    pass.fit.dEdxScale=dEdxScale;
     std::istringstream metadata(config->GetTitle());
     std::ostringstream settings;
     const bool usesGenfit=TPCKalmanReader::UsesGenfit(&source);
     for (std::string token; metadata>>token;) {
         const auto key=token.substr(0,token.find('='));
         if (key=="minClusters") pass.minClusters=std::stoi(token.substr(token.find('=')+1));
-        if (usesGenfit && (key=="genfitAbsPdg" || key=="genfitRetryScale" || key=="genfitReference"))
+        if (usesGenfit && (key=="genfitIons" || key=="genfitAbsPdg" || key=="genfitRetryScale" || key=="genfitReference"))
             continue;
-        if (key!="propagationSearch" && key!="badClusterRemoval" && key!="maxClusterPull")
+        if (key!="propagationSearch" && key!="badClusterRemoval" && key!="maxClusterPull" && key!="dEdx" && key!="dEdxScale")
             settings<<token<<' ';
     }
     if (usesGenfit)
         settings<<std::setprecision(17)<<"genfitAbsPdg="<<genfit.absPdg<<" genfitReference=beamAxis "
-                <<"genfitRetryScale="<<genfit.retryScale<<' ';
-    settings<<pass.Metadata();
+                <<"genfitIons="<<genfit.ions<<" genfitRetryScale="<<genfit.retryScale<<' ';
+    settings<<TPCHelixTrack::dEdxMetadata<<" dEdxScale="<<std::setprecision(17)<<dEdxScale<<' '<<pass.Metadata();
     const auto energyLoss=TPCKalmanFilter::FromMetadata(config->GetTitle());
     // Retain the input field, covariance and correction mode. Use current PID and retry settings.
 #ifdef LAMPS_HAS_GENFIT
@@ -109,7 +112,7 @@ std::string Run(const std::string& input,const std::string& output,TPCClusterRef
             if (key=="genfitBz") bz=std::stod(value);
         }
         genfitManager=std::make_unique<GenfitManager>();
-        genfitManager->Initialize(genfit.geometry,bz,covariance,pass.fit,genfit.absPdg,genfit.retryScale);
+        genfitManager->Initialize(genfit.geometry,bz,covariance,pass.fit,genfit.absPdg,genfit.retryScale,genfit.ions);
     }
 #else
     if (usesGenfit) return "Use RefitTPC compiled with LAMPS_WITH_GENFIT=ON";

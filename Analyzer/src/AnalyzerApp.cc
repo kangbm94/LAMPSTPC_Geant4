@@ -61,6 +61,7 @@ void Help(const std::string& name, Mode mode, int first, int last)
     else if (HasTrack(name)) std::cout<<"  --track N                zero-based track index\n";
     if (HasCluster(name)) std::cout<<"  --cluster N              zero-based cluster index\n";
     if (name=="EventDisplay") std::cout<<"  --where EXPR             all, ambiguous, disagree or a ROOT cut\n";
+    if (name=="TPCPerformance") std::cout<<"  --mode elementary|ion    override PERFORMANCE.Mode\n";
     if (mode==Mode::Display) std::cout<<"  --batch                  save a snapshot without opening a window\n"
         <<"  --interactive            open a window (default without -o)\n";
     if (mode==Mode::Tracking) std::cout<<"  --interactive            show live tracking (default is batch)\n"
@@ -75,7 +76,8 @@ std::string DefaultName(const std::string& name, Mode mode, const Run& r)
     if (mode==Mode::Tracking) return stem+"_tracked.root";
     if (name=="RefitTPC") return stem+"_refit.root";
     if (name=="ReconstructXi") return stem+"_xi.root";
-    if (name=="TPCPerformance") return stem+"_"+p.policy+"_performance.root";
+    if (name=="TPCPerformance")
+        return stem+"_"+p.policy+(p.performanceMode=="ion" ? "_ion_performance.root" : "_performance.root");
     if (name=="PadLookup") return "pads.png";
     if (name=="EventDisplay" && !p.condition.empty() && p.condition!="all")
         return stem+"_selection.png";
@@ -115,6 +117,7 @@ try {
             if (eq==std::string::npos || !eq) throw std::runtime_error("Use --set SECTION.Key=value");
             overrides[setting.substr(0,eq)]=setting.substr(eq+1);
         } else if (arg=="--where" && name=="EventDisplay") overrides["DISPLAY.Condition"]=next();
+        else if (arg=="--mode" && name=="TPCPerformance") overrides["PERFORMANCE.Mode"]=next();
         else if (arg=="--workers" && mode==Mode::Tracking) overrides["TRACKING.Workers"]=next();
         else if (arg=="--entry" && HasEntry(name,mode)) overrides["DISPLAY.Entry"]=next();
         else if (arg=="--track" && HasTrack(name)) overrides["DISPLAY.Track"]=next();
@@ -134,6 +137,7 @@ try {
              <<"  removal="<<params.removal.enabled<<"  maxPull="<<params.removal.maxPull
              <<"  Bz="<<params.bz<<" T";
     if (mode==Mode::Tracking) std::cout<<"  energyLoss="<<params.energyLoss;
+    if (name=="TPCPerformance") std::cout<<"  mode="<<params.performanceMode;
     std::cout<<'\n';
     if (mode==Mode::Tracking && params.energyLoss=="genfit") {
 #ifdef LAMPS_HAS_GENFIT
@@ -141,7 +145,8 @@ try {
             throw std::runtime_error("Missing GenFit geometry: "+params.genfit.geometry+
                 ". Export it with LAMPSMC --export-geometry or select --set TRACKING.EnergyLossCorrection=kalman or off");
         std::cout<<"GenFit geometry="<<params.genfit.geometry<<"  covariance="<<params.genfit.covariance
-                 <<"  PID="<<(params.genfit.absPdg ? std::to_string(params.genfit.absPdg) : "dE/dx")
+                 <<"  PID="<<(params.genfit.absPdg ? std::to_string(params.genfit.absPdg) :
+                              params.genfit.ions ? "dE/dx (pions, protons, ions)" : "dE/dx (pions, protons)")
                  <<"  reference=beamAxis  retryScale="<<params.genfit.retryScale<<'\n';
 #else
         throw std::runtime_error("Rebuild Analyzer with -DLAMPS_WITH_GENFIT=ON");

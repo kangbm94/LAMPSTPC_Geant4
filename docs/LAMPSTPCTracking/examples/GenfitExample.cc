@@ -31,7 +31,7 @@ int main(int argc, char** argv) try {
         return 1;
     }
     GenfitManager manager;
-    manager.Initialize(argv[1], 1.0, "cluster");  // 1 T, charged pion
+    manager.Initialize(argv[1], 1.0, "cluster");  // 1 T, dE/dx PID
     TFile input(argv[2], "READ");
     auto* tree = input.Get<TTree>("tree");
     if (!tree) return 2;

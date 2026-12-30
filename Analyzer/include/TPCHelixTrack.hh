@@ -21,6 +21,7 @@ struct TPCKalmanResult {
 /// Keeps ordered cluster indices, fit diagnostics and optional momentum corrections.
 struct TPCHelixTrack {
     TPCKalmanResult kalman;
+    int genfitCharge = 0; // signed charge selected by PID, including failed fits
     double genfitP = TPCKalmanResult::missing; // GeV/c at closest approach to the beam axis
     std::vector<int> clusterIndices; // inner to outer
     std::string method;
@@ -36,7 +37,7 @@ struct TPCHelixTrack {
     double helix_z0 = 0., helix_dz = 0.; // mm at s=0, pitch angle in radians
     double phi0 = 0.; // angle about circle centre at s=0
     int sense = 0; // +1 counterclockwise, -1 clockwise
-    double edep = 0., length = 0., dEdx = 0.; // eV, mm, eV/mm
+    double edep = 0., length = 0., dEdx = 0.; // total eV, helix span (mm), truncated eV/mm
     double seedRms = 0.; // combined circle and longitudinal residual, mm
     bool fitted = false;
     int ndf = 0;
@@ -69,7 +70,8 @@ struct TPCHelixTrack {
     {
         return 0.000299792458*std::abs(bz*charge)*radius/std::cos(pitch);
     }
-    double HelixMomentum(double bz) const { return Momentum(bz,1.,helix_r,helix_dz); }
+    double HelixRigidity(double bz) const { return Momentum(bz,1.,helix_r,helix_dz); }
+    double HelixMomentum(double bz) const { return HelixRigidity(bz)*std::max(1,std::abs(genfitCharge)); }
     double Momentum(double bz) const
     {
         if (std::isfinite(genfitP)) return genfitP;
@@ -80,6 +82,9 @@ struct TPCHelixTrack {
     void FillPulls(const std::vector<TPCHitCluster>& clusters, const TPCFitOptions& options,
                    std::vector<double>& xy, std::vector<double>& z) const;
     bool Initialize(const std::vector<TPCHitCluster>& clusters);
+    // Ratio of summed energy to summed sensitive paths for the lowest 80% in E/path.
+    double TruncatedDEdx(const std::vector<TPCHitCluster>& clusters) const;
+    static constexpr const char* dEdxMetadata = "dEdx=truncated80LayerPath";
     double Incidence(const TPCHitCluster& c) const;
     TPCResolution Resolution(const TPCHitCluster& c, double readoutZ = -600.) const;
     bool FitChi2(const std::vector<TPCHitCluster>& clusters, const TPCFitOptions& options = {});

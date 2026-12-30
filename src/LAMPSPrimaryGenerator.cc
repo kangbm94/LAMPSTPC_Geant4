@@ -18,6 +18,7 @@
 #include "Randomize.hh"
 #include "TBranch.h"
 #include "TTree.h"
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -69,6 +70,7 @@ void LAMPSPrimaryGenerator::GeneratePrimaries(G4Event* event)
     if (mode_ == "pion") GeneratePions(event);
     else if (mode_ == "proton") GenerateProtons(event);
     else if (mode_ == "mixed") GenerateMixed(event);
+    else if (mode_ == "mixed_ions") GenerateMixedIons(event);
     else if (mode_ == "xi") GenerateXiPair(event);
     else if (mode_ == "single") GenerateSinglePion(event);
     else if (mode_ == "qmd") GenerateQMD(event);
@@ -86,13 +88,19 @@ G4ParticleDefinition* RandomPion()
     return G4PionMinus::Definition();
 }
 
+struct IsotropicPrimary {
+    G4ParticleDefinition* particle;
+    double minP = 0.1; // GeV/c
+    double maxP = 1.0;
+};
+
 template <typename SelectParticle>
 void GenerateIsotropic(G4Event* event, int count, SelectParticle selectParticle)
 {
     auto* vertex = new G4PrimaryVertex(fTargetX*mm, fTargetY*mm, fTargetZ*mm, 0.);
     for (int i = 0; i < count; ++i) {
-        auto* particle = selectParticle(i);
-        const double magnitude = (0.1 + 0.9 * G4UniformRand()) * GeV;
+        const auto [particle, minP, maxP] = selectParticle(i);
+        const double magnitude = (minP + (maxP - minP) * G4UniformRand()) * GeV;
         const auto p = magnitude * G4RandomDirection();
         vertex->SetPrimary(new G4PrimaryParticle(particle, p.x(), p.y(), p.z()));
     }
@@ -102,12 +110,12 @@ void GenerateIsotropic(G4Event* event, int count, SelectParticle selectParticle)
 
 void LAMPSPrimaryGenerator::GeneratePions(G4Event* event)
 {
-    GenerateIsotropic(event, RandomMultiplicity(), [](int) { return RandomPion(); });
+    GenerateIsotropic(event, RandomMultiplicity(), [](int) { return IsotropicPrimary{RandomPion()}; });
 }
 
 void LAMPSPrimaryGenerator::GenerateProtons(G4Event* event)
 {
-    GenerateIsotropic(event, RandomMultiplicity(), [](int) { return G4Proton::Definition(); });
+    GenerateIsotropic(event, RandomMultiplicity(), [](int) { return IsotropicPrimary{G4Proton::Definition()}; });
 }
 
 void LAMPSPrimaryGenerator::GenerateMixed(G4Event* event)
@@ -127,7 +135,26 @@ void LAMPSPrimaryGenerator::GenerateMixed(G4Event* event)
             }
         }
     } while (protons == 0 || protons == count);
-    GenerateIsotropic(event, count, [&](int i) { return particles[i]; });
+    GenerateIsotropic(event, count, [&](int i) { return IsotropicPrimary{particles[i]}; });
+}
+
+void LAMPSPrimaryGenerator::GenerateMixedIons(G4Event* event)
+{
+    auto* ions = G4IonTable::GetIonTable();
+    const auto ion = [ions](int z, int a) {
+        // Geant4 takes the total momentum, while the ion range is per nucleon.
+        return IsotropicPrimary{ions->GetIon(z, a, 0.), a * 0.05, a * 0.5};
+    };
+    const std::array<IsotropicPrimary, 9> species{{
+        {G4PionPlus::Definition(), 0.05, 0.5},
+        {G4PionMinus::Definition(), 0.05, 0.5},
+        {G4Proton::Definition()},
+        ion(1, 2), ion(1, 3), ion(2, 3), ion(2, 4), ion(3, 6), ion(3, 7)
+    }};
+    const int count = 10 + static_cast<int>(21 * G4UniformRand());
+    GenerateIsotropic(event, count, [&](int) {
+        return species[static_cast<std::size_t>(species.size() * G4UniformRand())];
+    });
 }
 
 void LAMPSPrimaryGenerator::GenerateXiPair(G4Event* event)

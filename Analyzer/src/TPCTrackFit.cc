@@ -130,6 +130,7 @@ void TPCHelixTrack::FillPulls(const std::vector<TPCHitCluster>& clusters,
 bool TPCHelixTrack::FitChi2(const std::vector<TPCHitCluster>& clusters, const TPCFitOptions& options)
 {
     kalman = {};
+    genfitCharge = 0;
     genfitP = TPCKalmanResult::missing;
     fitted = fitConverged = false;
     fitIterations = 0;
@@ -212,7 +213,7 @@ bool TPCHelixTrack::FitChi2(const std::vector<TPCHitCluster>& clusters, const TP
     length = candidate.length;
     fitIterations = candidate.fitIterations;
     fitConverged = candidate.fitConverged;
-    dEdx = edep/length;
+    dEdx = TruncatedDEdx(clusters);
     seedChi2 = initialChi2;
     chi2 = finalChi2;
     ndf = 2*static_cast<int>(clusterIndices.size())-5;

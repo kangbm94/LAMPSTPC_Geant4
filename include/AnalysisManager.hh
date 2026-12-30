@@ -50,6 +50,9 @@ class AnalysisManager
     std::string genMode;
     std::vector<int> genPDG, genTrackID;
     std::vector<double> genPx, genPy, genPz, genX, genY, genZ;
+    // Ion events can exceed the fixed-size legacy QMDB target arrays.
+    std::vector<int> targetPDG, targetTrackID;
+    std::vector<double> targetPx, targetPy, targetPz, targetX, targetY, targetZ;
     struct TrackData {
         std::vector<int> id, parentID, primaryID, pdg;
         std::vector<double> charge, px, py, pz, kineticEnergy, x, y, z, time;

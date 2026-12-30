@@ -22,10 +22,13 @@ IncludeAssigned       false     # PropagateTPC only
 
 # Choose exactly one momentum correction. Failed fits retain the helix momentum.
 EnergyLossCorrection  genfit    # genfit (TGeo), kalman (P20) or off
+DEdxScale             0.58      # common dE/dx response relative to Bethe-Bloch, PID and plots only
 MassGeV               0         # kalman only, 0 chooses pion/proton from dE/dx
 
 # TPCTrack and RefitTPC use this geometry for GenFit. It matches the full pad layers.
 GenfitGeometry       ../../param/Geometry/LAMPSGeometry.root    # relative to the manifest, or cwd for --set
 GenfitCovariance     cluster  # cluster, adaptive or constant
-GenfitAbsPdg         0        # 0 dE/dx PID, 211 fixed pion, 2212 fixed proton
-GenfitRetryScale     1.5      # retry a failed proton fit once with this momentum factor, 1 disables
+GenfitIons           true     # Include light ions in automatic dE/dx PID
+GenfitAbsPdg         0        # 0 automatic, 211 pion, 2212 proton, or a fixed nuclear PDG code
+# d 1000010020, t 1000010030, He3 1000020030, He4 1000020040, Li6 1000030060, Li7 1000030070
+GenfitRetryScale     1.5      # retry a failed proton or ion fit once with this momentum factor, 1 disables

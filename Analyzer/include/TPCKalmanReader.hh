@@ -13,7 +13,7 @@
 class TPCKalmanReader {
     using Statuses=TTreeReaderValue<std::vector<int>>;
     using Momenta=TTreeReaderValue<std::vector<double>>;
-    std::unique_ptr<Statuses> statuses;
+    std::unique_ptr<Statuses> statuses, pdg, charge;
     std::unique_ptr<Momenta> momenta, py, pz;
 public:
     static bool UsesGenfit(TFile* file)
@@ -33,6 +33,8 @@ public:
             for (const auto* key:{"genfitStatus","genfitPx","genfitPy","genfitPz"})
                 if (!tree->GetBranch(key)) throw std::runtime_error(std::string("Missing ")+key);
             statuses=std::make_unique<Statuses>(reader,"genfitStatus");
+            if (tree->GetBranch("genfitPdg")) pdg=std::make_unique<Statuses>(reader,"genfitPdg");
+            if (tree->GetBranch("genfitCharge")) charge=std::make_unique<Statuses>(reader,"genfitCharge");
             momenta=std::make_unique<Momenta>(reader,"genfitPx");
             py=std::make_unique<Momenta>(reader,"genfitPy");
             pz=std::make_unique<Momenta>(reader,"genfitPz");
@@ -55,6 +57,11 @@ public:
 
     bool IsGenfit() const { return bool(py); }
     int Status(size_t index) const { return statuses ? (**statuses).at(index) : 0; }
+
+    int Pdg(size_t index) const { return pdg ? (**pdg).at(index) : 0; }
+    int Charge(size_t index) const { return charge ? (**charge).at(index) : 0; }
+    // Legacy files and the custom Kalman filter use unit charge.
+    int AbsCharge(size_t index) const { return std::max(1,std::abs(Charge(index))); }
 
     double Momentum(size_t index) const
     {

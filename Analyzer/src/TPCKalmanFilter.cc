@@ -143,12 +143,12 @@ TPCKalmanResult TPCKalmanFilter::Filter(const std::vector<TPCHitCluster>& cluste
     if (!enabled) return {};
     if (!Valid()) return {Result::InvalidState};
     if (!t.fitted || t.clusterIndices.size()<3) return {Result::NoFit};
-    const double seed=t.HelixMomentum(bz);
+    const double seed=t.HelixRigidity(bz);
     if (!(seed>0.) || !std::isfinite(seed) || !(t.length>0.) || std::abs(t.sense)!=1)
         return {Result::InvalidPath};
     const double k=t.sense/t.helix_r;
     const double mass=massGeV>0. ? massGeV :
-        TPCParticleID::FromDedx(t.dEdx,seed,geometry.MaterialAt(t.PositionAt(0.))).massGeV;
+        TPCParticleID::FromDedx(t.dEdx,seed,geometry.MaterialAt(t.PositionAt(0.)),fit.dEdxScale).massGeV;
     const Transport transport{t,geometry,mass,t.sense*std::abs(bz)*.000299792458,k};
     std::vector<Plane> planes;
     planes.reserve(t.clusterIndices.size());

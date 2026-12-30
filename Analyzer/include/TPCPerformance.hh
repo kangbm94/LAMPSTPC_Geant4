@@ -1,5 +1,7 @@
 #pragma once
 #include "TPCOwnership.hh"
+#include "TPCP20.hh"
+#include "TPCTOF.hh"
 #include "TH1D.h"
 
 namespace tpc_performance {
@@ -16,9 +18,13 @@ struct Particle {
     int patternflag = -1;
     double trackPurity = missing; // Original cluster-vote purity from tracking
     int kalmanStatus = 0, genfitStatus = 0;
+    int genfitPdg = 0, genfitCharge = 0;
+    int fitAbsCharge = 1; // Charge used for pFit, independent of diagnostic GenFit results.
+    double rigidity = missing;
     double pHelix = missing, pGenfit = missing, genfitPValue = missing;
     int ndf = 0;
     double chi2 = missing, chi2Ndf = missing, pValue = missing;
+    TOFResult tof{};
     void Bind(TTree& tree);
 };
 
@@ -53,6 +59,17 @@ struct FitQuality {
 };
 
 using Primary = Particle; // Existing ROOT macros use this name for generated primaries.
+/// Signed generated identities used for the ion PID matrix and performance plots.
+struct Species {
+    int pdg;
+    const char *key, *label;
+};
+inline constexpr Species speciesList[]={
+    {-211,"PiMinus","#pi^{-}"}, {211,"PiPlus","#pi^{+}"}, {2212,"Proton","p"},
+    {1000010020,"Deuteron","d"}, {1000010030,"Triton","t"},
+    {1000020030,"He3","^{3}He"}, {1000020040,"He4","^{4}He"},
+    {1000030060,"Li6","^{6}Li"}, {1000030070,"Li7","^{7}Li"}
+};
 std::vector<Particle> Match(std::map<int,Particle>& particles, const Winners& winners, const Ints& fitted,
            const Ints& nClusters, const Reals& length, const Reals& radius,
            const Reals& pitch, double bz);
@@ -60,7 +77,9 @@ std::vector<Particle> Match(std::map<int,Particle>& particles, const Winners& wi
 double Quantile(const Reals& sorted, double fraction);
 double Width68(const Reals& sorted);
 void Plot(const std::vector<Primary>& rows, const std::string& stem, const std::string& policy,
-          double bz, long long different, long long tracks, bool hasGenfit=false);
+          double bz, long long different, long long tracks, bool hasGenfit=false, bool ionMode=false,
+          double dEdxScale=tpc_p20::defaultDEdxScale, double tofSigmaPs=TOFMatcher::defaultSigmaPs);
 std::string Run(const std::string& tracked, const std::string& policy, double bz,
-                const std::string& output);
+                const std::string& output, bool ionMode=false,
+                double dEdxScale=tpc_p20::defaultDEdxScale, double tofSigmaPs=TOFMatcher::defaultSigmaPs);
 }

@@ -48,9 +48,9 @@ struct Sample {
         }
         return true;
     }
-    double Momentum(int i,double bz,double q) {
-        if (std::abs(q)==1. && kalman.Status(i)==TPCKalmanResult::Success) return kalman.Momentum(i);
-        return TPCHelixTrack::Momentum(bz,q,radius->at(i),pitch->at(i));
+    double Momentum(int i,double bz) {
+        if (kalman.Status(i)==TPCKalmanResult::Success) return kalman.Momentum(i);
+        return TPCHelixTrack::Momentum(bz,kalman.AbsCharge(i),radius->at(i),pitch->at(i));
     }
 };
 
@@ -61,7 +61,7 @@ struct Summary {
     double Add(Sample& s,int i,int j,double bz) {
         const double p=std::hypot(s.px->at(j),s.py->at(j),s.pz->at(j));
         const double q=s.charge->at(j);
-        const double err=s.Momentum(i,bz,q)/p-1.;
+        const double err=s.Momentum(i,bz)/p-1.;
         errors.push_back(err);
         purity+=s.quality->at(i);
         efficiency+=s.coverage->at(i);
@@ -192,7 +192,7 @@ std::string Run(const char* before,const char* after,double bz)
             rows<<e<<','<<*a.event<<','<<i<<','<<a.flag->at(i)<<','<<a.counts->at(i)<<','<<b.counts->at(i)
                 <<','<<id<<','<<b.owner->at(i)<<','<<sign*a.sense->at(i)<<','<<sign*b.sense->at(i)
                 <<','<<a.quality->at(i)<<','<<b.quality->at(i)<<','<<a.coverage->at(i)<<','<<b.coverage->at(i)
-                <<','<<(j>=0 ? a.pdg->at(j) : 0)<<','<<p<<','<<a.Momentum(i,bz,q)<<','<<b.Momentum(i,bz,q)
+                <<','<<(j>=0 ? a.pdg->at(j) : 0)<<','<<p<<','<<a.Momentum(i,bz)<<','<<b.Momentum(i,bz)
                 <<','<<losses[i]<<','<<gains[i]<<'\n';
             flips+=a.sense->at(i)!=b.sense->at(i);
             swaps+=id!=b.owner->at(i);

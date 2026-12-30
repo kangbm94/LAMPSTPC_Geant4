@@ -97,6 +97,14 @@ LAMPSGenfitTrack::State LAMPSGenfitTrack::ExtrapolateBy(double lengthMM, int fro
     return ReadState(state);
 }
 
+LAMPSGenfitTrack::State LAMPSGenfitTrack::ExtrapolateToBeamAxis() const
+{
+    genfit::StateOnPlane state(Fitted().getFittedState(0));
+    // The beam is a line, not a point or a vertex constraint in the fit.
+    state.extrapolateToLine(TVector3(0.,0.,0.),TVector3(0.,0.,1.));
+    return ReadState(state);
+}
+
 LAMPSGenfitTrack::State LAMPSGenfitTrack::ExtrapolateToPoint(const TVector3& approximateMM) const
 {
     if (!std::isfinite(approximateMM.Mag2())) throw std::invalid_argument("Non-finite target");

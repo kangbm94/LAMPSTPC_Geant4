@@ -17,7 +17,7 @@ add_library(AnalyzerCore STATIC
     src/TPCHitPropagator.cc src/TPCHoughTransform.cc src/TPCKalmanFilter.cc
     src/TPCOwnership.cc src/TPCPatternRecognition.cc src/TPCResolution.cc
     src/TPCSecondarySearch.cc src/TPCTrackFit.cc src/TPCTrackFollowing.cc
-    src/TPCPerformance.cc src/TPCPerformancePlots.cc src/TPCPositionPlots.cc
+    src/TPCPerformance.cc src/TPCTOF.cc src/TPCPerformancePlots.cc src/TPCPositionPlots.cc
     src/TPCDisplayHelix.cc src/TPCDisplaySelection.cc src/XiReconstruction.cc
     src/ClusterInput.cc src/ClusterCharge.cc src/ClusterInspector.cc src/ClusterOverview.cc)
 target_compile_features(AnalyzerCore PUBLIC cxx_std_17)

@@ -230,7 +230,8 @@ void CheckPatterns()
             Check(t.sense==sign && std::abs(t.helix_r-700.)<1. &&
                   std::abs(t.helix_z0-first.z)<0.2 &&
                   std::abs(t.helix_dz-sign*std::atan(0.4))<0.002,"Incorrect helix seed");
-            Check(t.edep==330 && t.length>0 && t.dEdx==330/t.length, "Energy or dEdx");
+            Check(t.edep==330 && t.length>0 && t.dEdx>0. &&
+                  t.dEdx==t.TruncatedDEdx(clusters), "Seed energy or dEdx");
             for (int i : t.clusterIndices) Check(seen.insert(i).second,"Reused cluster");
             Check(t.FitChi2(clusters) && t.fitted && t.chi2<1.e-10 && t.ndf==61 &&
                   std::abs(t.helix_r-700.)<1.e-5 && t.sense==sign,"Exact helix fit");
@@ -240,6 +241,39 @@ void CheckPatterns()
     TPCHelixTrack singular;
     singular.clusterIndices={0,1,2};
     Check(!singular.Initialize(std::vector<TPCHitCluster>(3)), "Degenerate seed");
+}
+
+void CheckTruncatedLoss()
+{
+    // For a circle through the origin, rho = 2 R sin(alpha).
+    TPCHelixTrack t;
+    t.helix_cx=t.helix_r=250.;
+    t.helix_dz=std::acos(.8);
+    std::vector<TPCHitCluster> clusters;
+    auto append=[&](double cosAlpha,double energy) {
+        const double sinAlpha=std::sqrt(1.-cosAlpha*cosAlpha);
+        const double rho=2.*t.helix_r*sinAlpha;
+        TPCHitCluster c;
+        c.x=rho*sinAlpha;
+        c.y=rho*cosAlpha;
+        c.edep=energy;
+        t.clusterIndices.push_back(clusters.size());
+        clusters.push_back(c);
+    };
+    append(.5,50.);
+    for (double e:{10.,20.,30.,40.}) append(.8,e);
+    // The largest deposit has a longer path. Drop 40 eV, keep 50 eV.
+    const double expected=110.*.8/(lamps_pad::padLength*(2.+3./.8));
+    Check(std::abs(t.TruncatedDEdx(clusters)-expected)<1.e-12,"Path-weighted lowest four of five");
+    append(.8,10000.);
+    clusters[0].sectorMask=3;
+    t.helix_dz=-t.helix_dz;
+    std::reverse(t.clusterIndices.begin(),t.clusterIndices.end());
+    Check(std::abs(t.TruncatedDEdx(clusters)-expected)<1.e-12,"Round down, count boundary cluster once");
+    append(0.,1.);
+    Check(std::abs(t.TruncatedDEdx(clusters)-expected)<1.e-12,"Skip tangency before truncation");
+    t.clusterIndices={6};
+    Check(t.TruncatedDEdx(clusters)==0.,"No valid path");
 }
 
 void CheckFit()
@@ -268,7 +302,7 @@ void CheckFit()
               std::abs(t.helix_cx-220.)<5. && std::abs(t.helix_cy+30.)<5. &&
               std::abs(t.helix_z0-10.)<2. && std::abs(t.helix_dz-sign*std::atan(1.2))<0.01,
               "Fitted helix parameters");
-        Check(t.edep==seed.edep && t.dEdx==seed.edep/t.length &&
+        Check(t.edep==seed.edep && t.dEdx>0. && t.dEdx==t.TruncatedDEdx(clusters) &&
               std::abs(t.length-310.*std::hypot(1.,1.2))<2., "Fitted length and energy");
         auto scaled = seed;
         Check(scaled.FitChi2(clusters,2.) && std::abs(t.chi2-4.*scaled.chi2)<1.e-8 &&
@@ -647,6 +681,7 @@ int TrackingTest()
         CheckClusterStudy();
         CheckRepeatedLayers();
         CheckPatterns();
+        CheckTruncatedLoss();
         CheckFit();
         CheckSecondarySearch();
         CheckPropagationSearch();
