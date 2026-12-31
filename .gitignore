@@ -1,3 +1,6 @@
+# Local link to shared agent instructions
+/agents/shared
+
 # Local builds and simulation output
 /build/
 /Analyzer/build/
