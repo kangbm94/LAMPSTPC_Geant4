@@ -1,6 +1,7 @@
 #include "AnalyzerApp.hh"
 #include "AnalyzerParameterManager.hh"
 #include "AnalyzerOutput.hh"
+#include "AnalyzerPlotStyle.hh"
 #include "TApplication.h"
 #include "TCanvas.h"
 #include "TROOT.h"
@@ -178,6 +179,7 @@ try {
     }
     fs::create_directories(dir);
     figures=dir/"figs";
+    colorPalette=params.palette;
     std::cout<<"Output directory "<<dir<<std::endl;
 
     int count=1;

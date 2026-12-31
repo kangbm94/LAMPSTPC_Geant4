@@ -1,4 +1,5 @@
 #include "../include/ClusterView.hh"
+#include "../include/AnalyzerPlotStyle.hh"
 #include "TGraph.h"
 #include "TLatex.h"
 #include "TROOT.h"
@@ -40,12 +41,11 @@ TCanvas* DrawCharge(bool open)
     cv->Clear();
     auto& h=data.counts;
     h.SetStats(false);
-    h.SetContour(100);
     h.SetMinimum(h.GetMaximum()>0. ? .9 : 0.);
     h.GetYaxis()->SetTitleOffset(1.22);
     h.GetZaxis()->SetTitleOffset(1.15);
     cv->SetLogz(h.GetMaximum()>10);
-    h.DrawCopy("COLZ");
+    analyzer::DrawColorMap(h);
     DrawMean(data.mean);
     TGraph chosen;
     chosen.SetName("selectedPadFractions");
@@ -150,13 +150,13 @@ TCanvas* DrawDrift(bool open)
         auto& bin=data.bins[i];
         auto& h=bin.counts;
         h.SetStats(false);
-        h.SetContour(100);
         h.SetMinimum(.9);
         h.SetMaximum(maximum);
         h.GetYaxis()->SetTitleOffset(1.24);
         h.GetZaxis()->SetTitleOffset(1.14);
         pad->SetLogz(maximum>10);
-        h.DrawCopy(bin.used ? "COLZ" : "AXIS");
+        if (bin.used) analyzer::DrawColorMap(h);
+        else h.DrawCopy("AXIS");
         text.SetTextFont(62);
         text.SetTextSize(.051);
         text.DrawLatex(.14,.916,Form("%d-%d mm",i*DriftStudy::width,(i+1)*DriftStudy::width));

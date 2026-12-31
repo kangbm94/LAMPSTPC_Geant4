@@ -1,5 +1,6 @@
 #include "AnalyzerApp.hh"
 #include "AnalyzerParameterManager.hh"
+#include "TColor.h"
 #include "TInterpreter.h"
 #include "TROOT.h"
 #include <iostream>
@@ -10,6 +11,12 @@ try {
     gROOT->SetBatch(true);
     analyzer::AnalyzerParameterManager p{};
     namespace fs=std::filesystem;
+    p.Load(argv[1]);
+    if (p.palette!=0) return 15;
+    p.Load(argv[1],{{"VISUAL.Palette","kRainbow"}});
+    if (p.palette!=kRainBow) return 16;
+    p.Load(argv[1],{{"VISUAL.Palette","57"}});
+    if (p.palette!=kBird) return 17;
     const auto bundled=fs::absolute(fs::path(argv[1]).parent_path()/
                                    "../../param/Geometry/LAMPSGeometry.root").lexically_normal();
     for (const std::string mode : {"genfit","kalman","off"}) {
@@ -42,7 +49,7 @@ try {
         TPCFitOptions::FromMetadata(p.fit.Metadata()).dEdxScale!=.73) return 2;
 
     // Failed reloads must preserve both the run settings and shared lookup.
-    for (const auto& key:{"PERFORMANCE.Mode","PERFORMANCE.TOFSigmaPs","TRACKING.Workers","TRACKING.Unknown","TRACKING.EnergyLossCorrection","TRACKING.SecondarySearch",
+    for (const auto& key:{"VISUAL.Palette","PERFORMANCE.Mode","PERFORMANCE.TOFSigmaPs","TRACKING.Workers","TRACKING.Unknown","TRACKING.EnergyLossCorrection","TRACKING.SecondarySearch",
                          "TRACKING.BadClusterRemoval","TRACKING.MaxClusterPull","TRACKING.GenfitRetryScale","TRACKING.DEdxScale"}) {
         try {
             p.Load(argv[1],{{key,"-1"}});

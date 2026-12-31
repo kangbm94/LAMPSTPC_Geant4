@@ -1,7 +1,29 @@
 #include "AnalyzerParameterManager.hh"
 #include "TPCParticleID.hh"
+#include "TEnum.h"
+#include "TEnumConstant.h"
+#include "TString.h"
 
 namespace analyzer {
+namespace {
+int PaletteId(const LAMPSParameterManager::Value& value)
+{
+    const TString name(value.text);
+    if (name.EqualTo("default",TString::kIgnoreCase)) return 0;
+    // Resolve only palettes defined by the installed ROOT version.
+    auto* palettes=TEnum::GetEnum("EColorPalette");
+    if (!palettes) throw std::runtime_error("ROOT EColorPalette is unavailable");
+    for (auto* item : *palettes->GetConstants()) {
+        const auto* entry=static_cast<const TEnumConstant*>(item);
+        const int id=entry->GetValue();
+        if (name.EqualTo(entry->GetName(),TString::kIgnoreCase) ||
+            value.text==std::to_string(id)) return id;
+    }
+    throw std::runtime_error(value.location+": unknown VISUAL.Palette '"+value.text+
+                             "'. Use default, a ROOT palette name or its ID (e.g. kRainBow or 55)");
+}
+}
+
 void AnalyzerParameterManager::Load(const std::filesystem::path& config, const Overrides& overrides)
 {
     // Use the Geant4 manifest parser and its file/line diagnostics. In
@@ -80,6 +102,8 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     p.x = get("DISPLAY","X");
     p.y = get("DISPLAY","Y");
     p.z = get("DISPLAY","Z");
+    if (const auto* visual=files.FindSection("VISUAL"))
+        p.palette=PaletteId(visual->Get("Palette"));
     p.policy = get("PERFORMANCE","Policy").text;
     if (files.Section("PERFORMANCE").Has("TOFSigmaPs"))
         p.tofSigmaPs=number("PERFORMANCE","TOFSigmaPs",true);

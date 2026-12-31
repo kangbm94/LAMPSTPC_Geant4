@@ -2,6 +2,8 @@
 #include "../include/TPCP20.hh"
 #include "../include/TPCParticleID.hh"
 #include "../include/TPCPerformance.hh"
+#include "../include/AnalyzerPlotStyle.hh"
+#include "TPaveStats.h"
 #include "TCanvas.h"
 #include "TDirectory.h"
 #include "TEfficiency.h"
@@ -89,10 +91,9 @@ TCanvas* Canvas(const char* name, const std::string& title, const std::string& d
 {
     static int serial = 0;
     auto* canvas = new TCanvas(Form("%s_%d",name,++serial),title.c_str(),1360,120+410*rows);
-    const double scale = rows==1 ? 1.8 : rows==3 ? .70 : 1.;
-    Text(.045,1.-.056*scale,title.c_str(),.036*scale,kBlue+3,62);
-    Text(.045,1.-.098*scale,details.c_str(),.024*scale);
-    auto* body = new TPad("plots","",.015,.015,.985,1.-.12*scale);
+    const double height=120.+410.*rows;
+    analyzer::PlotHeader(title,details,height);
+    auto* body = new TPad("plots","",.005,.005,.995,1.-80./height);
     body->Draw();
     body->Divide(2,rows,.005,.005);
     return canvas;
@@ -103,24 +104,32 @@ TVirtualPad* Panel(TCanvas* canvas, int number, TH1& hist, bool heat=false, bool
 {
     auto* body = static_cast<TPad*>(canvas->GetPrimitive("plots"));
     auto* pad = body->cd(number);
-    pad->SetMargin(.145,heat ? .155 : .055,.16,.13);
+    pad->SetMargin(.14,heat ? .155 : .055,.15,.13);
     pad->SetTicks(1,1);
     pad->SetLogy(logY);
     hist.SetStats(false);
-    const std::string title = hist.GetTitle();
-    hist.SetTitle("");
     for (auto* a : {hist.GetXaxis(),hist.GetYaxis(),hist.GetZaxis()}) {
         a->SetTitleSize(.048);
         a->SetLabelSize(a->GetLabels() ? .065 : .041);
         a->SetTitleOffset(a==hist.GetYaxis() ? 1.32 : 1.13);
         a->SetNdivisions(a==hist.GetXaxis() ? xDivisions : 505);
     }
-    if (!heat) {
-        pad->SetGridy();
+    if (heat) analyzer::DrawColorMap(hist);
+    else {
         hist.DrawCopy("AXIS");
-    } else hist.DrawCopy("COLZ");
-    Text(.145,.915,title.c_str(),.051,kBlack,62);
+        // ROOT skips the title for AXIS. Leave room for the legend at right.
+        Text(.14,.918,hist.GetTitle(),.049);
+    }
     return pad;
+}
+
+// The high end of a ROOT palette can be nearly white or nearly black.
+int MatrixTextColor(double fraction)
+{
+    const int last=TColor::GetNumberOfColors()-1;
+    const int index=std::lround(std::clamp(fraction,0.,1.)*last);
+    const auto* color=gROOT->GetColor(TColor::GetColorPalette(index));
+    return color && color->GetGrayscale()<.5 ? kWhite : kBlack;
 }
 
 TGraphAsymmErrors* DrawPoints(TVirtualPad* pad, const TGraphAsymmErrors& graph)
@@ -218,10 +227,10 @@ struct ResolutionPanel {
     ResolutionPanel(Slice& slice, std::mt19937& rng, Slice* comparison=nullptr,
                     const char* firstKey="", const char* secondKey="")
         : axis(slice.axis),
-          first(ResolutionGraph(slice,rng,ymin,ymax,firstKey,comparison ? kBlue+2 : kTeal+3,20))
+          first(ResolutionGraph(slice,rng,ymin,ymax,firstKey,kBlue+2,20))
     {
         if (comparison)
-            second=ResolutionGraph(*comparison,rng,ymin,ymax,secondKey,kOrange+7,22);
+            second=ResolutionGraph(*comparison,rng,ymin,ymax,secondKey,kRed+1,22);
     }
 
     void Draw(TCanvas* c, int panel, const char* firstLabel=nullptr, const char* secondLabel=nullptr) const
@@ -288,7 +297,7 @@ void QualityPanel(TCanvas* c, int panel, TH1D& hist, const char* empty,
         h.DrawCopy("HIST SAME");
     };
     line(hist,color);
-    if (overlay) line(*overlay,kOrange+7);
+    if (overlay) line(*overlay,kRed+1);
     else if (Outside(hist)>0.) Text(.66,.915,Form("%.0f above range",Outside(hist)),.04);
 }
 
@@ -347,11 +356,11 @@ TCanvas* CompareGenfit(const std::vector<Primary>& rows, const std::string& stem
         panels.back().first.SetMarkerSize(1.55);
         panels.back().Draw(c,j+1,"Helix","GenFit");
     }
-    QualityPanel(c,5,purity,"No assigned track purity",kTeal+3);
+    QualityPanel(c,5,purity,"No assigned track purity",kBlue+2);
     QualityPanel(c,6,hp,"No paired fit probabilities",kBlue+2,&gp);
     if (hp.GetEntries()) {
         Text(.59,.915,"Helix",.041,kBlue+2);
-        Text(.79,.915,"GenFit",.041,kOrange+7);
+        Text(.79,.915,"GenFit",.041,kRed+1);
     }
     Save(c,"genfitResolutionCanvas",stem+"_resolution_genfit.png");
 
@@ -527,7 +536,7 @@ void PidRates(TCanvas* c, const std::vector<Primary>& rows, const Axis& axis, do
         if (points.GetN()) legend->AddEntry(DrawPoints(pad,points),label,"p");
     };
     draw(protons,"p efficiency",kBlue+2,20);
-    draw(pions,"#pi #rightarrow p mis-ID",kOrange+7,22);
+    draw(pions,"#pi #rightarrow p mis-ID",kRed+1,22);
     if (legend->GetNRows()) legend->Draw();
     else {
         delete legend;
@@ -567,11 +576,11 @@ void PidRates(TCanvas* c, const std::vector<Primary>& rows, const Axis& axis, do
     roc.DrawClone("L SAME");
     nominal.SetMarkerStyle(20);
     nominal.SetMarkerSize(1.3);
-    nominal.SetMarkerColor(kOrange+7);
+    nominal.SetMarkerColor(kRed+1);
     nominal.Write();
     nominal.DrawClone("P SAME");
-    Text(.32,.36,Form("Default: %.2f%% p efficiency",positive(p)),.042,kOrange+7);
-    Text(.32,.29,Form("%.2f%% #pi #rightarrow p mis-ID",positive(pi)),.042,kOrange+7);
+    Text(.32,.36,Form("Default: %.2f%% p efficiency",positive(p)),.042,kRed+1);
+    Text(.32,.29,Form("%.2f%% #pi #rightarrow p mis-ID",positive(pi)),.042,kRed+1);
 }
 
 void PlotPid(PidBand& pion, PidBand& proton, const std::vector<Primary>& rows,
@@ -640,8 +649,8 @@ void PlotPid(PidBand& pion, PidBand& proton, const std::vector<Primary>& rows,
             graph.Write();
             if (graph.GetN()) legend->AddEntry(DrawPoints(pad,graph),label,"p");
         };
-        draw(first,firstLabel,index==1 ? kBlue+2 : kTeal+3,20);
-        draw(second,secondLabel,index==1 ? kOrange+7 : kViolet+1,22);
+        draw(first,firstLabel,kBlue+2,20);
+        draw(second,secondLabel,kRed+1,22);
         if (first.GetN() || second.GetN()) legend->Draw();
         else {
             delete legend;
@@ -710,7 +719,7 @@ void IonPID(const std::vector<Primary>& rows,const std::string& stem)
     for (int i=1;i<=n+2;++i) for (int j=1;j<=n;++j) {
         const auto count=counts.GetBinContent(i,j);
         if (!count) continue;
-        number.SetTextColor(count<.4*counts.GetMaximum() ? kWhite : kBlack);
+        number.SetTextColor(MatrixTextColor(count/counts.GetMaximum()));
         number.DrawLatex(i-.5,j-.5,Form("%.0f",count));
     }
     Save(c,"ionPidCanvas",stem+"_ion_pid.png");
@@ -770,7 +779,7 @@ void CombinedPID(const std::vector<Primary>& rows,const std::string& stem,bool i
         for (int y=1;y<=n;++y) for (int x=1;x<=n+1;++x) {
             const double pct=h->GetBinContent(x,y);
             if (pct<.05) continue;
-            label.SetTextColor(pct<45. ? kWhite : kBlack);
+            label.SetTextColor(MatrixTextColor(pct/100.));
             label.DrawLatex(x-.5,y-.5,Form("%.1f",pct));
         }
         if (!count) Text(.24,.49,"No joint PID measurements",.048);
@@ -854,8 +863,8 @@ void PlotTOF(const std::vector<Primary>& rows, const std::string& stem,
     };
     compare(pionProton,211,2212,"tofSeparation68PionProton",kBlue+2,20);
     if (ionMode) {
-        compare(tritonHelium,1000010030,1000020030,"tofSeparation68TritonHe3",kOrange+7,21);
-        compare(deuteronAlpha,1000010020,1000020040,"tofSeparation68DeuteronHe4",kTeal+3,22);
+        compare(tritonHelium,1000010030,1000020030,"tofSeparation68TritonHe3",kRed+1,21);
+        compare(deuteronAlpha,1000010020,1000020040,"tofSeparation68DeuteronHe4",kGreen+2,22);
     }
     frame.SetMinimum(0.);
     frame.SetMaximum(std::max(1.,1.25*ymax));
@@ -946,7 +955,7 @@ void EnergyLoss(const std::vector<Primary>& rows, const Axis& generated, const s
     for (auto& h:hist) h.Write();
     auto draw=[&](TCanvas* c,int panel,TH2D& h,int species=-1) {
         const bool combined=species<0;
-        if (combined && ions) h.SetTitle(""); // use the full header for the legend
+        if (combined) h.SetTitle(""); // use the full header for the legend
         auto* pad=Panel(c,panel,h,true,true);
         if (species>=2 || h.GetMaximum()>10.) pad->SetLogz();
         auto* legend=new TLegend(combined ? (ions ? .135 : .48) : .69,.886,
@@ -1059,46 +1068,70 @@ void GeneratorSummary::Plot(const std::string& stem)
     for (double p : momentum) magnitude.Fill(std::min(p,high*(1.-1.e-12)));
 
     std::string title="Primary generator";
-    if (!mode.empty()) title+="   |   "+mode;
-    std::string summary=Form("%zu events     |     %zu primaries     |     %.2f tracks per event on average",
+    if (!mode.empty()) title+=" ("+mode+")";
+    std::string summary=Form("%zu events,  %zu primaries,  #LTN_{tracks}#GT = %.2f",
                              multiplicity.size(),momentum.size(),counts.GetMean());
-    if (!seed.empty()) summary+="     |     Seed "+seed;
+    if (!seed.empty()) summary+=",  seed "+seed;
     auto* canvas=Canvas("generatorCanvas",title,summary,3);
-    auto plot=[&](int panel,TH1D& hist,int color,bool bars=false) {
-        hist.Write();
-        if (&hist==&counts && counts.GetNbinsX()<=20)
-            for (int i=1;i<=counts.GetNbinsX();++i)
-                counts.GetXaxis()->SetBinLabel(i,Form("%d",lo+i-1));
-        hist.SetMinimum(0.);
-        hist.SetMaximum(std::max(1.,hist.GetMaximum()*(bars ? 1.24 : 1.15)));
-        auto* pad=Panel(canvas,panel,hist,false,false,(&hist==&theta || &hist==&phi) ? -306 : 505);
-        if (!hist.GetEntries()) {
-            Text(.23,.52,"No entries",.045);
-            return;
-        }
-        hist.SetFillColor(color);
-        hist.SetLineColor(kBlue+3);
+    auto* body=static_cast<TPad*>(canvas->GetPrimitive("plots"));
+    const auto previousStats=gStyle->GetOptStat();
+    gStyle->SetOptStat(1110); // Entries, mean, standard deviation.
+    auto plot=[&](int panel,TH1D& hist) {
+        auto* pad=body->cd(panel);
+        pad->SetMargin(.14,.05,.14,.105);
+        pad->SetTicks(1,1);
+        const bool categorical=&hist==&pid;
+        hist.SetStats(!categorical);
+        hist.SetFillStyle(0);
+        hist.SetLineColor(kBlue+2);
         hist.SetLineWidth(2);
-        hist.SetBarWidth(.76);
-        hist.SetBarOffset(.12);
-        hist.DrawCopy(bars ? "BAR SAME" : "HIST SAME");
-        pad->RedrawAxis();
+        hist.GetXaxis()->SetTitleSize(.048);
+        hist.GetYaxis()->SetTitleSize(.048);
+        hist.GetYaxis()->SetTitleOffset(1.32);
+        hist.GetYaxis()->SetLabelSize(.042);
+        hist.GetXaxis()->SetLabelSize(categorical ? .058 : .042);
+        if (categorical) {
+            hist.GetXaxis()->LabelsOption("h");
+            hist.GetXaxis()->SetLabelOffset(.015);
+            hist.GetXaxis()->SetTitle("");
+        }
+        if (&hist==&theta || &hist==&phi) hist.GetXaxis()->SetNdivisions(-306);
+        hist.Write();
+        const double peak=hist.GetMaximum();
+        hist.SetMinimum(0.);
+        hist.SetMaximum(std::max(1.,peak*(categorical ? 1.23 : 1.38)));
+        auto* drawn=hist.DrawCopy("HIST","");
+        pad->Update();
+        if (auto* stats=dynamic_cast<TPaveStats*>(drawn->FindObject("stats"))) {
+            stats->SetOptStat(1110);
+            stats->SetX1NDC(.666);
+            stats->SetX2NDC(.943);
+            stats->SetY1NDC(.714);
+            stats->SetY2NDC(.886);
+            stats->SetBorderSize(1);
+            stats->SetTextFont(42);
+            stats->SetFillColor(kWhite);
+        }
+        if (!hist.GetEntries()) Text(.38,.52,"No entries",.045);
+        pad->Modified();
     };
-    plot(1,counts,kAzure+1,true);
-    plot(2,pid,kTeal-6,true);
-    if (bins<=6) for (int i=1; i<=int(species.size()); ++i) {
+    plot(1,counts);
+    plot(2,pid);
+    TLatex text;
+    text.SetTextAlign(21);
+    text.SetTextSize(bins<=6 ? .041 : .034);
+    text.SetTextFont(42);
+    for (int i=1;i<=int(species.size());++i) {
         const double n=pid.GetBinContent(i);
-        TLatex text;
-        text.SetTextAlign(21);
-        text.SetTextSize(.041);
-        text.SetTextFont(42);
         text.DrawLatex(pid.GetBinCenter(i),n+.025*pid.GetMaximum(),
-                       Form("%.0f (%.1f%%)",n,100.*n/momentum.size()));
+                       bins<=6 ? Form("%.0f (%.1f%%)",n,100.*n/momentum.size()) : Form("%.0f",n));
     }
-    plot(3,magnitude,kAzure-9);
-    plot(4,theta,kAzure-9);
-    plot(5,cosine,kAzure-9);
-    plot(6,phi,kAzure-9);
+    plot(3,magnitude);
+    plot(4,theta);
+    plot(5,cosine);
+    plot(6,phi);
+    canvas->cd();
+    gStyle->SetOptStat(previousStats);
     Save(canvas,"generatorCanvas",stem+"_generator.png");
 }
 
@@ -1110,11 +1143,11 @@ void FitQuality::Plot(const std::string& stem)
     QualityPanel(c,1,xy,"No saved pulls",kBlue+2,&z);
     if (xy.GetEntries()) {
         Text(.47,.915,Form("XY  (%.0f outside)",Outside(xy)),.04,kBlue+2);
-        Text(.73,.915,Form("Z  (%.0f outside)",Outside(z)),.04,kOrange+7);
+        Text(.73,.915,Form("Z  (%.0f outside)",Outside(z)),.04,kRed+1);
     }
     QualityPanel(c,2,chi2,"No valid fits");
     QualityPanel(c,3,reduced,"No valid fits");
-    QualityPanel(c,4,purity,"No assigned track purity",kTeal+3);
+    QualityPanel(c,4,purity,"No assigned track purity",kBlue+2);
     QualityPanel(c,5,probability,"No helix probabilities available");
     if (probability.GetEntries()) {
         TLine cut;
@@ -1124,7 +1157,7 @@ void FitQuality::Plot(const std::string& stem)
         cut.DrawLine(pValueCut,probability.GetMinimum(),pValueCut,probability.GetMaximum());
         Text(.66,.915,"p-value cut  0.01",.041,kRed+1);
     }
-    QualityPanel(c,6,genfitProbability,"No GenFit probabilities available",kOrange+7);
+    QualityPanel(c,6,genfitProbability,"No GenFit probabilities available",kRed+1);
     Save(c,"fitQualityCanvas",stem+"_fit_quality.png");
 }
 

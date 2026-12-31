@@ -1,0 +1,3 @@
+# ROOT color palette for COLZ plots. "default" leaves ROOT's palette unchanged.
+# Choose a ROOT palette name or ID, e.g. kRainBow (55), kBird (57), kViridis (112).
+Palette    default

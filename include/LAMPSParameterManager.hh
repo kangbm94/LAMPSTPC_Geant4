@@ -92,6 +92,7 @@ public:
     void Load(const std::filesystem::path& config = {}, Overrides overrides = {});
     // Validate the inputs required by LAMPSMC before publishing the new parameters.
     RunSettings LoadForRun(const std::filesystem::path& config = {});
+    const Parameters* FindSection(const std::string& name) const;
     const Parameters& Section(const std::string& name) const;
 
 private:

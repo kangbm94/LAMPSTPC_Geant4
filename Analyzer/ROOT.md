@@ -428,6 +428,13 @@ seed when available. The plots count every generated primary, including
 neutral particles and tracks missed by reconstruction. The efficiency
 denominator still uses charged primaries with nonzero momentum.
 
+The numeric distributions use unfilled ROOT histograms with entries, mean
+and standard deviation. The species plot labels each bin with its count.
+Performance and cluster charge maps use ROOT's default palette for `COLZ`.
+Set `Palette` in [visual.param](param/visual.param) to a ROOT palette name
+or ID, such as `kRainBow` or `55`. Use `--set VISUAL.Palette=kViridis` for
+one run. Explicit palette selections persist when you reopen a saved canvas.
+
 Read `eventID` and `genN` from the performance file's `ownership` tree for
 individual events. The histograms are `generatorNTracks`, `generatorPID`,
 `generatorP` (GeV/c), `generatorTheta`, `generatorCosTheta` and

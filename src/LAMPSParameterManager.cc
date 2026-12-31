@@ -52,15 +52,21 @@ LAMPSParameterManager::Parameters::Get(const std::string& key) const
     return it->second;
 }
 
+const LAMPSParameterManager::Parameters*
+LAMPSParameterManager::FindSection(const std::string& name) const
+{
+    if (name == "GEOM") return &GEOM;
+    if (name == "GENERATOR") return &GENERATOR;
+    if (name == "FIELD") return &FIELD;
+    const auto it = extra_.find(name);
+    return it == extra_.end() ? nullptr : &it->second;
+}
+
 const LAMPSParameterManager::Parameters&
 LAMPSParameterManager::Section(const std::string& name) const
 {
-    if (name == "GEOM") return GEOM;
-    if (name == "GENERATOR") return GENERATOR;
-    if (name == "FIELD") return FIELD;
-    const auto it = extra_.find(name);
-    if (it == extra_.end()) throw std::runtime_error("Unknown parameter section " + name);
-    return it->second;
+    if (const auto* section = FindSection(name)) return *section;
+    throw std::runtime_error("Unknown parameter section " + name);
 }
 
 void LAMPSParameterManager::Load(const std::filesystem::path& filename, Overrides overrides)

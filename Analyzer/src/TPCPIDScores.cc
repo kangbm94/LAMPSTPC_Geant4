@@ -1,4 +1,5 @@
 #include "../include/TPCPerformance.hh"
+#include "../include/AnalyzerPlotStyle.hh"
 #include "../include/TPCParticleID.hh"
 #include "TCanvas.h"
 #include "TMarker.h"
@@ -93,7 +94,6 @@ void ScoreAxes(TH1D& frame,const std::string& title,int k,bool overview=false)
 {
     gPad->SetMargin(.14,.045,.178,.128);
     gPad->SetLogy();
-    gPad->SetGridy();
     gPad->SetTicks(1,1);
     frame.SetStats(false);
     frame.SetMinimum(k==0 ? .08 : .01);
@@ -110,7 +110,12 @@ void ScoreAxes(TH1D& frame,const std::string& title,int k,bool overview=false)
     }
     else frame.GetXaxis()->SetNdivisions(505);
     frame.DrawCopy("AXIS");
-    ScoreText(.14,.92,title.c_str(),.052,kBlue+3,62);
+    TLatex heading;
+    heading.SetNDC();
+    heading.SetTextFont(42);
+    heading.SetTextAlign(22);
+    heading.SetTextSize(.052);
+    heading.DrawLatex(.5,.946,title.c_str());
 }
 
 void FinishScores(TCanvas& canvas,const std::string& path)
@@ -131,14 +136,13 @@ void DrawScorePanels(std::vector<ScorePanel>& panels,const std::string& stem,boo
     const std::string selection=Form("%zu TOF matches   /   %g ps   /   Lower scores are preferred",plotted,sigmaPs);
     {
         TCanvas canvas("pidScores","Pre-fit PID scores",1650,610);
-        ScoreText(.035,.92,"PID scores by generated species",.054,kBlue+3,62);
-        ScoreText(.035,.842,selection.c_str(),.032,kBlack);
-        ScoreKey(.04,.775,kBlue+2,20);
-        ScoreText(.055,.764,"True hypothesis",.034,kBlue+2,62);
-        ScoreKey(.285,.775,kOrange+7,21);
-        ScoreText(.30,.764,"Best other hypothesis",.034,kOrange+7,62);
-        ScoreText(.623,.764,"Median and central 68% of tracks",.032,kBlack);
-        auto* body=new TPad("scorePlots","",.005,.016,.995,.71);
+        analyzer::PlotHeader("PID scores by generated species",selection,610.);
+        ScoreKey(.04,.817,kBlue+2,20);
+        ScoreText(.055,.806,"True hypothesis",.034,kBlue+2);
+        ScoreKey(.285,.817,kRed+1,21);
+        ScoreText(.30,.806,"Best other hypothesis",.034,kRed+1);
+        ScoreText(.623,.806,"Median and central 68% of tracks",.032,kBlack);
+        auto* body=new TPad("scorePlots","",.005,.016,.995,.764);
         body->Draw();
         body->Divide(3,1,.004,.004);
         for (int k=0;k<3;++k) {
@@ -156,31 +160,30 @@ void DrawScorePanels(std::vector<ScorePanel>& panels,const std::string& stem,boo
             }
             ScoreAxes(frame,scoreNames[k],k,true);
             DrawScores(correct,kBlue+2,20,false);
-            DrawScores(other,kOrange+7,21,false);
+            DrawScores(other,kRed+1,21,false);
             if (!plotted) ScoreText(.24,.52,"No eligible TOF matches",.045,kGray+2);
         }
         FinishScores(canvas,stem+paths[0]);
     }
     for (int k=0;k<3;++k) for (bool versusR:{false,true}) {
-        const double height=165.+rows*390.;
+        const double height=130.+rows*390.;
         const std::string title=std::string(scoreNames[k])+" PID score by "+
                                 (versusR ? "signed helix p/q" : "particle hypothesis");
         TCanvas canvas(Form("pidScores_%s_%s",scoreKeys[k],versusR?"pOverQ":"hypothesis"),
                        title.c_str(),1650,int(height));
-        ScoreText(.034,1.-51./height,title.c_str(),37./height,kBlue+3,62);
-        ScoreText(.034,1.-94./height,selection.c_str(),23./height,kBlack);
+        analyzer::PlotHeader(title,selection,height);
         if (versusR) {
-            ScoreText(.034,1.-136./height,"Hypothesis",22./height,kGray+2,62);
+            ScoreText(.034,1.-106./height,"Hypothesis",22./height,kGray+2,62);
             for (size_t j=0;j<TPCParticleID::HypothesisCount(1,ions);++j) {
                 const char* label=j==0 ? "#pi^{#pm}" : j==1 ? "p / #bar{p}" : speciesList[j+1].label;
-                ScoreKey(.14+.067*j,1.-128./height,colors[j],markers[j]);
-                ScoreText(.152+.067*j,1.-136./height,label,23./height,colors[j],62);
+                ScoreKey(.14+.067*j,1.-99./height,colors[j],markers[j]);
+                ScoreText(.152+.067*j,1.-106./height,label,23./height,colors[j],62);
             }
-            ScoreText(.69,1.-136./height,Form("Median per %.2f GeV/c bin, N #geq %zu",binWidth,minEntries),21./height,kGray+2);
+            ScoreText(.69,1.-106./height,Form("Median per %.2f GeV/c bin, N #geq %zu",binWidth,minEntries),21./height,kGray+2);
         } else {
-            ScoreText(.034,1.-136./height,"Median and central 68% of tracks   /   Generated species highlighted in blue",22./height,kGray+2);
+            ScoreText(.034,1.-106./height,"Median and central 68% of tracks   /   Generated species highlighted in blue",22./height,kGray+2);
         }
-        auto* body=new TPad("scorePlots","",.005,.005,.995,1.-158./height);
+        auto* body=new TPad("scorePlots","",.005,.005,.995,1.-124./height);
         body->Draw();
         body->Divide(3,rows,.004,.004);
         for (int i=0;i<n;++i) {

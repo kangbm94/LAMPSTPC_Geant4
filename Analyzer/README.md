@@ -30,6 +30,7 @@ bin/TPCPerformance out/TPCTrack/mixed_tracked.root
 
 - Use `--help` on any executable. Event entries and reconstructed track indices start at zero.
 - Programs read [param/default.conf](param/default.conf). Use `-c FILE` for another configuration or `--set SECTION.Key=value` for one run. Match `FIELD.Bz` to the simulation.
+- [visual.param](param/visual.param) keeps ROOT's default color palette. Select another with `Palette kRainBow` or use `--set VISUAL.Palette=kRainBow` for one run.
 - Find results in `out/<program>/` and plots and tables in `out/<program>/figs/`. Use `-o NAME.root` for a fresh output filename or `-o NAME.png` to save a display snapshot.
 
 GenFit combines calibrated dE/dx with available TOF measurements and tests light-ion hypotheses on positive tracks. Use `--set TRACKING.GenfitUseTOF=false` for dE/dx alone. For the ion sample, run `bin/TPCTrack ../build/Out/mixed_ions.root` and then `bin/TPCPerformance out/TPCTrack/mixed_ions_tracked.root --mode ion`. The default `elementary` mode omits ion curves. [Ion mode](ROOT.md#performance-modes) adds ion bands and separate efficiency and momentum resolution plots for each generated species. See [GenFit PID and stored trials](ROOT.md#genfit-momentum-at-the-beam-axis) for the d/⁴He comparison and fixed-PDG settings.

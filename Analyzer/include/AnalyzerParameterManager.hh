@@ -14,6 +14,7 @@ struct AnalyzerParameterManager {
     void Load(const std::filesystem::path& config, const Overrides& overrides = {});
 
     std::string source, method, policy, condition;
+    int palette = 0; // Zero keeps ROOT's current palette.
     double tofSigmaPs = tpc_performance::TOFMatcher::defaultSigmaPs;
     std::string performanceMode = "elementary";
     double bz, mass, x, y, z, diffusionT, diffusionL;

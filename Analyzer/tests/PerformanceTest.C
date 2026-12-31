@@ -190,7 +190,12 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
         const int nGen=genfit==1 ? 3 : 1;
         const auto* p=file.Get<TH1D>("generatorP");
         const auto* theta=file.Get<TH1D>("generatorTheta");
-        if (!file.Get("generatorCanvas") || !p || !theta || p->Integral()!=nGen ||
+        auto* generator=file.Get<TCanvas>("generatorCanvas");
+        auto* plots=generator ? dynamic_cast<TPad*>(generator->GetPrimitive("plots")) : nullptr;
+        auto* panel=plots ? plots->GetPad(1) : nullptr;
+        auto* drawn=panel ? dynamic_cast<TH1D*>(panel->GetPrimitive("generatorNTracks")) : nullptr;
+        if (!drawn || drawn->GetFillStyle()!=0 || !drawn->FindObject("stats")) return false;
+        if (!p || !theta || p->Integral()!=nGen ||
             file.Get<TH1D>("generatorPID")->Integral()!=nGen ||
             file.Get<TH1D>("generatorNTracks")->GetMean()!=nGen ||
             file.Get<TTree>("ownership")->GetEntries(Form("genN==%d",nGen))!=1 ||
