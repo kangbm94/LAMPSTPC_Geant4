@@ -1,4 +1,4 @@
-#include "../exe/src/DisplayXi.C"
+#include "../exe/src/XiEventDisplay.C"
 
 int XiViewTest()
 {

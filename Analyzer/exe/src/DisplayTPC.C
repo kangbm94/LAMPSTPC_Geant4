@@ -1,5 +1,5 @@
 /// @file
-/// @brief Browse saved tracks, clusters and detector hits in a TPCTrack file.
+/// @brief Browse saved tracks, clusters and detector hits in a TPCTracking file.
 /// Filter events by ownership or a ROOT expression and optionally save a snapshot.
 
 // From build/: root -l 'Analyzer/exe/src/DisplayTPC.C("Out/pions_tracked.root",0,0)'
@@ -22,7 +22,7 @@ void DisplayTPC(const char* tracked=nullptr,Long64_t entry=0,int track=0,
         TFile file(tracked,"READ");
         auto* tree=file.Get<TTree>("tree");
         if (!tree || !tree->GetBranch("helix_cx") || !file.Get<TNamed>("tracking"))
-            error="Expected a TrackTPC output file";
+            error="Expected a TPCTracking output file";
         else if (entry<0 || entry>=tree->GetEntries())
             error="Event entry outside the tracked file";
         else if (track<0) error="Track indices start at zero";

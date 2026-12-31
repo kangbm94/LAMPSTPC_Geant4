@@ -2,7 +2,7 @@
 
 Use the compiled programs in `bin/` to reconstruct TPC tracks, display events and measure performance.
 
-The [tracking manual](../docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf) describes the algorithms and performance studies in detail. Appendix A covers tracker usage, parameter defaults and ROOT output. Appendix B covers classes and APIs. See the [ROOT reference](ROOT.md) for macros and branch definitions.
+The [tracking manual](../docs/LAMPSTPCTracking/LAMPSTPCTracking.pdf) describes the algorithms and performance studies in detail. Appendix A covers tracker usage, parameter defaults and ROOT output. Appendix B covers classes and APIs. See the [code structure diagram](#code-structure) for entry points and the [ROOT reference](ROOT.md) for macros and branch definitions.
 
 ## Build
 
@@ -13,7 +13,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-For GenFit, `TPCTrack` and `RefitTPC` read `GenfitGeometry` from [tracking.param](param/tracking.param). The [bundled geometry](../param/Geometry/LAMPSGeometry.root) matches full pad-layer samples. For a different detector, export the matching geometry with `LAMPSMC --export-geometry` and update the parameter or use `--set TRACKING.GenfitGeometry=FILE`.
+For GenFit, `TPCTracking` and live `EventDisplay` read `GenfitGeometry` from [tracking.param](param/tracking.param). The [bundled geometry](../param/Geometry/LAMPSGeometry.root) matches full pad-layer samples. For a different detector, export the matching geometry with `LAMPSMC --export-geometry` and update the parameter or use `--set TRACKING.GenfitGeometry=FILE`.
 
 To build without GenFit, add `-DLAMPS_WITH_GENFIT=OFF` to the first CMake command and set `EnergyLossCorrection` to `kalman` or `off` in [tracking.param](param/tracking.param). These modes skip geometry export.
 
@@ -22,10 +22,10 @@ To build without GenFit, add `-DLAMPS_WITH_GENFIT=OFF` to the first CMake comman
 Start with an electron-mode simulation file such as `mixed.root`.
 
 ```sh
-bin/TPCTrack --check-config
-bin/TPCTrack ../build/Out/mixed.root
-bin/EventDisplay out/TPCTrack/mixed_tracked.root --entry 0 --track 0
-bin/TPCPerformance out/TPCTrack/mixed_tracked.root
+bin/TPCTracking --check-config
+bin/TPCTracking ../build/Out/mixed.root
+bin/EventDisplay out/TPCTracking/mixed_tracked.root --entry 0 --track 0
+bin/TPCPerformance out/TPCTracking/mixed_tracked.root
 ```
 
 - Use `--help` on any executable. Event entries and reconstructed track indices start at zero.
@@ -33,30 +33,35 @@ bin/TPCPerformance out/TPCTrack/mixed_tracked.root
 - [visual.param](param/visual.param) keeps ROOT's default color palette. Select another with `Palette kRainBow` or use `--set VISUAL.Palette=kRainBow` for one run.
 - Find results in `out/<program>/` and plots and tables in `out/<program>/figs/`. Use `-o NAME.root` for a fresh output filename or `-o NAME.png` to save a display snapshot.
 
-GenFit combines calibrated dE/dx with available TOF measurements and tests light-ion hypotheses on positive tracks. Use `--set TRACKING.GenfitUseTOF=false` for dE/dx alone. For the ion sample, run `bin/TPCTrack ../build/Out/mixed_ions.root` and then `bin/TPCPerformance out/TPCTrack/mixed_ions_tracked.root --mode ion`. The default `elementary` mode omits ion curves. [Ion mode](ROOT.md#performance-modes) adds ion bands and separate efficiency and momentum resolution plots for each generated species. See [GenFit PID and stored trials](ROOT.md#genfit-momentum-at-the-beam-axis) for the d/⁴He comparison and fixed-PDG settings.
+GenFit combines calibrated dE/dx with available TOF measurements and tests light-ion hypotheses on positive tracks. Use `--set TRACKING.GenfitUseTOF=false` for dE/dx alone. For the ion sample, run `bin/TPCTracking ../build/Out/mixed_ions.root` and then `bin/TPCPerformance out/TPCTracking/mixed_ions_tracked.root --mode ion`. The default `elementary` mode omits ion curves. [Ion mode](ROOT.md#performance-modes) adds ion bands and separate efficiency and momentum resolution plots for each generated species. See [GenFit PID and stored trials](ROOT.md#genfit-momentum-at-the-beam-axis) for the d/⁴He comparison and fixed-PDG settings.
+
+For a live [refit comparison](ROOT.md#inspect-a-cluster-refit), run `bin/EventDisplay ../build/Out/mixed.root --refit`. The display caches recent events without writing a tracked file. Set `EventDisplayBufferCount  100` in [display.param](param/display.param) to control the cache size. Click **Refit** to cycle through changed clusters.
+
+Click **Propagate** or start `EventDisplay` with `--propagate` to [inspect nearby clusters](ROOT.md#propagate-a-fitted-track-to-tpc-clusters) and their matching scores. Click again to move to the next candidate. A batch snapshot also saves the full text report.
 
 ## Programs
 
 | Executable | Input and purpose |
 |---|---|
-| `TPCTrack` | Reconstruct a Geant4 file. Add `--interactive` for a preview. |
-| `EventDisplay` | Browse tracked events. Use `--where ambiguous` to inspect uncertain ownership. |
-| `HitDisplay` | Compare raw and smeared Geant4 hits. Use `--track` with a Geant4 ID. |
-| `ClusterDisplay` | Inspect pad hits and Z separations. Click **Charge** to see [proton pad charge sharing](ROOT.md#pad-charge-sharing). |
+| `TPCTracking` | Reconstruct a full Geant4 file in batch mode. |
+| `EventDisplay` | Track Geant4 events on demand or browse stored tracks. Use `--where ambiguous` to inspect uncertain ownership. |
+| `TPCHitSmearingDiagnostics` | Compare raw and smeared positions and their signed X, Y and Z residuals. Use `--track` with a Geant4 ID. |
+| `TPCClusterDiagnostics` | Inspect pad hits and Z separations. Click **Diffusion** for widths versus drift length. Click **Charge** to see [proton pad charge sharing](ROOT.md#pad-charge-sharing). |
 | `PadLookup` | Explore the pad plane without an input file. |
 | `TPCPerformance` | Measure efficiency, momentum resolution, purity, [dE/dx separation](ROOT.md#protonpion-pid-separation) [TOF separation](ROOT.md#time-of-flight-separation) and [combined PID](ROOT.md#combined-pid) from tracked MC events. |
 | `TPCPositionResolution` | Estimate cluster resolution from tracks and an optional refit. |
-| `CheckTPCDiffusion` | Check electron diffusion in the Geant4 file. |
-| `PropagateTPC` | Find clusters near a fitted track selected by `--entry` and `--track`. |
-| `RefitTPC` | Apply cluster recovery to tracks produced with recovery disabled. |
-| `DisplayRefitTPC` | Inspect added or removed clusters in a refit file. |
-| `CompareTPCRefit` | Compare the original tracked file with its refit, in that order. |
 
 ### Cascade reconstruction
-This is intended to test the performance of in-flight decay originated track.
+Use the Ξ sample to test tracks from decays in flight.
+
 | Executable | Input and purpose |
 |---|---|
-| `ReconstructXi` | Build Λ and Ξ candidates from tracked events. |
-| `DisplayXi` | Open the reconstruction file to compare vertices and particle identities. |
-| `XiEfficiency` | Measure reconstruction efficiency from a tracked Ξ sample. |
-| `CompareXiHough` | Compare matched tracked files with secondary search off first and on second. |
+| `XiReconstruction` | Build Λ and Ξ candidates from tracked events. |
+| `XiEventDisplay` | Open the reconstruction file to compare vertices and particle identities. |
+| `XiReconstructionEfficiency` | Measure reconstruction efficiency from a tracked Ξ sample. |
+
+## Code structure
+
+[![Analyzer libraries, command handlers and shared TPC reconstruction classes](../docs/LAMPSTPCTracking/figures/AnalyzerStructure.png)](../docs/LAMPSTPCTracking/figures/AnalyzerStructure.pdf)
+
+[Vector PDF](../docs/LAMPSTPCTracking/figures/AnalyzerStructure.pdf) · [Diagram source](../docs/LAMPSTPCTracking/figures/AnalyzerStructure.py)

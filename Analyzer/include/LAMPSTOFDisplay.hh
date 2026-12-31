@@ -1,7 +1,7 @@
 #ifndef LAMPS_TOF_DISPLAY_HH
 #define LAMPS_TOF_DISPLAY_HH
 
-// Shared ROOT overlays for LAMPSTPCDisplay.C and DisplayTPC.C.
+// Shared ROOT overlays for TPCHitSmearingDiagnostics.C and DisplayTPC.C.
 // Positions in mm, global times in ns and deposits in eV.
 #include "TColor.h"
 #include "TGraph.h"

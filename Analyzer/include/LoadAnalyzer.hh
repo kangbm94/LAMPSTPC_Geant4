@@ -30,6 +30,7 @@
 // Event views and interactive callbacks
 #include "../src/ClusterInput.cc"
 #include "../src/ClusterCharge.cc"
+#include "../src/TPCDiffusion.cc"
 #include "../src/ClusterInspector.cc"
 #include "../src/ClusterOverview.cc"
 #include "../src/HitView.cc"
@@ -37,3 +38,5 @@
 #include "../src/TPCDisplaySelection.cc"
 #endif
 #include "../src/TrackView.cc"
+#include "../src/TrackRefitView.cc"
+#include "../src/TrackPropagationView.cc"

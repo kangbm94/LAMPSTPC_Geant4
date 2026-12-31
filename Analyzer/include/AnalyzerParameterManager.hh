@@ -19,6 +19,7 @@ struct AnalyzerParameterManager {
     std::string performanceMode = "elementary";
     double bz, mass, x, y, z, diffusionT, diffusionL;
     int workers, track, cluster, stride;
+    int eventDisplayBufferCount = 100;
     long long entry, maxEvents;
     bool secondary, recover, includeAssigned;
     std::string energyLoss;

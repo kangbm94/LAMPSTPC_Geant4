@@ -10,8 +10,8 @@
 #include <fstream>
 #include <iomanip>
 
-void CalibrateDEdx(const char* mixed="out/TPCTrack/mixed_tracked.root",
-                   const char* ions="out/TPCTrack/ions_tracked.root",
+void CalibrateDEdx(const char* mixed="out/TPCTracking/mixed_tracked.root",
+                   const char* ions="out/TPCTracking/ions_tracked.root",
                    const char* output="TPCDEdxBands.inc")
 {
     using namespace tpc_performance;

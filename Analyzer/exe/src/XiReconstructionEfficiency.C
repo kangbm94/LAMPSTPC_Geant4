@@ -4,8 +4,8 @@
 
 #include "../../include/AnalyzerOutput.hh"
 // Run in a fresh ROOT session from build/.
-// root -l -b -q 'Analyzer/exe/src/XiEfficiency.C("Out/xi_tracked.root")'
-#include "ReconstructXi.C"
+// root -l -b -q 'Analyzer/exe/src/XiReconstructionEfficiency.C("Out/xi_tracked.root")'
+#include "XiReconstruction.C"
 #include "TCanvas.h"
 #include "TGraphAsymmErrors.h"
 #include "TLegend.h"
@@ -247,13 +247,13 @@ void Run(const std::string& name,double bz,const Cuts& cuts)
 }
 }
 
-void XiEfficiency(const char* tracked="Out/xi_tracked.root",double bz=1.,double baryonSearch=100.)
+void XiReconstructionEfficiency(const char* tracked="Out/xi_tracked.root",double bz=1.,double baryonSearch=100.)
 {
     xi_reco::Cuts cuts;
     cuts.baryonSearch=baryonSearch;
     try { xi_eff::Run(tracked,bz,cuts); }
     catch (const std::exception& ex) {
-        std::cerr<<"XiEfficiency: "<<ex.what()<<std::endl;
+        std::cerr<<"XiReconstructionEfficiency: "<<ex.what()<<std::endl;
         if (gROOT->IsBatch()) gSystem->Exit(1);
     }
 }

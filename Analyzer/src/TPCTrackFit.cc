@@ -114,7 +114,7 @@ std::array<double,5> LocalParameters(const TPCHelixTrack& t, const TPCHitCluster
 }
 
 // Evaluate the saved helix without minimizing again. This also handles unchanged
-// tracks in RefitTPC when the input file predates the diagnostic branches.
+// tracks when the input file predates the diagnostic branches.
 void TPCHelixTrack::FillPulls(const std::vector<TPCHitCluster>& clusters,
                               const TPCFitOptions& options,
                               std::vector<double>& xy, std::vector<double>& z) const

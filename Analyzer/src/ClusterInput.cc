@@ -115,7 +115,7 @@ struct Sources {
     }
 };
 
-void LoadParent(Inspector& view,TFile& tracked)
+void LoadParent(Inspector& view,TFile& tracked,bool overlay=true)
 {
     namespace fs=std::filesystem;
     auto* input=tracked.Get<TNamed>("input");
@@ -139,7 +139,8 @@ void LoadParent(Inspector& view,TFile& tracked)
         };
         if (data.eventID!=view.event || !std::equal(data.hits.begin(),data.hits.end(),
             view.hits.begin(),view.hits.end(),same)) continue;
-        src.Load(view);
+        view.simulation=candidate.string();
+        if (overlay) src.Load(view);
         return;
     }
 }
@@ -333,5 +334,15 @@ void Inspector::Read(Long64_t index,int id)
     Rank();
     if (id>=0) Select(id);
     Center();
+}
+
+std::string SimulationFile()
+{
+    if (s.prefix!="hit") return s.file;
+    if (s.simulation.empty()) {
+        TFile tracked(s.file.c_str(),"READ");
+        LoadParent(s,tracked,false);
+    }
+    return s.simulation;
 }
 } // namespace pad_view::detail

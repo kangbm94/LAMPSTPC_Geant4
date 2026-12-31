@@ -5,7 +5,6 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
-#include <thread>
 
 namespace TrackingChecks {
 constexpr int lastSector=lamps_pad::nSectors;
@@ -556,13 +555,34 @@ void CheckIO()
     try { manager.Run(input); } catch (const std::invalid_argument&) { invalid=true; }
     Check(invalid && !fs::exists(output),"Worker error should discard incomplete output");
     manager.clustering.maxZSpan=15.;
-    const auto mainThread=std::this_thread::get_id();
-    int polls=0;
-    manager.Run(input,output,"auto",[&] {
-        Check(std::this_thread::get_id()==mainThread,"Display callback off main thread");
-        ++polls;
-    });
-    Check(polls>=13,"Missing display callbacks");
+    int loads=0;
+    auto cached=tpc_view::Buffered([&](Long64_t entry) {
+        ++loads;
+        tpc_view::Event e;
+        e.entry=entry;
+        return e;
+    },2);
+    Check(loads==0 && cached(1).entry==1 && loads==1,"Display must load on demand");
+    cached(2); cached(1); cached(3); cached(1);
+    Check(loads==3 && cached(2).entry==2 && loads==4,"Least recently viewed entry should be evicted");
+    tpc_view::Preview(input,manager,"auto",2,0,2);
+    Check(tpc_view::view.event.entry==2 && !tpc_view::view.event.initial.empty(),"Live fit missing");
+    tpc_view::Refit();
+    tpc_view::Propagate();
+    Check(tpc_view::PropagationCanvas() && tpc_view::propagationEntry==2,"Live propagation missing");
+    tpc_view::Move(0,1);
+    Check(tpc_view::propagationEntry==3,"Propagation did not follow event navigation");
+    Check(tpc_view::RefitCanvas() && tpc_view::refitEntry==3,"Refit did not follow navigation");
+    tpc_view::Move(0,-1);
+    Check(tpc_view::refitEntry==2 && !fs::exists(output),"Preview should not create tracking files");
+    tpc_view::Move(0,-1);
+    Check(tpc_view::view.selected==-1 && tpc_view::propagationEntry==1,
+          "Propagation must clear a stale track when there are no fits");
+    tpc_view::Move(0,1);
+    Check(tpc_view::propagationEntry==2 && tpc_view::propagationIndex==0,
+          "Propagation must restore the selection after an empty event");
+    tpc_view::view={};
+    manager.Run(input,output);
     const auto serial=(dir/"serial.root").string();
     manager.fit.resolution=1.;
     manager.energyLoss.enabled=true;
@@ -642,6 +662,23 @@ void CheckIO()
           saved.tracks[0].points.size()==30 && saved.hasRaw && saved.rx==saved.x &&
           saved.ry==saved.y && saved.tof.count[0]==1 && saved.tof.count[1]==1 &&
           saved.tof.hits.at(1).track==11,"Stored event display without simulation");
+    // Make two extra measurements directly on the saved helix beyond the endpoint.
+    auto extended=saved;
+    const tpc_view::Propagation baseline(saved,0,{},false);
+    Check(baseline.matches.empty(),"Propagation must exclude the selected track");
+    const auto& helix=baseline.track;
+    for (int owner:{-1,1}) {
+        const auto p=helix.PositionAt(helix.length+20.+10.*owner);
+        extended.cx.push_back(p.X()); extended.cy.push_back(p.Y()); extended.cz.push_back(p.Z());
+        extended.clusterLayer.push_back(32);
+        extended.owner.push_back(owner);
+    }
+    const auto owners=extended.owner;
+    const tpc_view::Propagation free(extended,0,{},false),all(extended,0,{},true);
+    Check(free.matches.size()==1 && free.matches.front().score<1.e-8 &&
+          all.matches.size()==2 && all.freeCount==1 && extended.owner==owners &&
+          all.Report(extended,0).find("1 on other tracks")!=std::string::npos,
+          "Saved propagation should preserve assignments and report compatible clusters");
     const auto& votes=saved.votes.at(0);
     const auto& lead=votes.contributors.at(0);
     Check(votes.clusterID==11 && votes.electronID==11 && votes.contributors.size()==2 &&

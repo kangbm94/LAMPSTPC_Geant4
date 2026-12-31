@@ -1,4 +1,4 @@
-// Loaded by DisplayXi.C after the shared TPC viewer.
+// Loaded by XiEventDisplay.C after the shared TPC viewer.
 #include "../include/XiReconstruction.hh"
 #include <map>
 #include <optional>
@@ -110,7 +110,7 @@ Input Open(const std::string& path,const std::string& overridePath)
     TFile file(path.c_str(),"READ");
     auto* source=file.Get<TNamed>("tracked");
     auto* pairs=file.Get<TTree>("pairs");
-    Check(source && pairs,"Expected a ReconstructXi output file");
+    Check(source && pairs,"Expected a XiReconstruction output file");
     Input input;
     if (!overridePath.empty()) input.tracked=fs::absolute(overridePath).string();
     if (overridePath.empty()) {
@@ -119,7 +119,7 @@ Input Open(const std::string& path,const std::string& overridePath)
             if (fs::is_regular_file(p)) { input.tracked=fs::absolute(p).string(); break; }
         }
     }
-    Check(fs::is_regular_file(input.tracked),"Cannot find linked TrackTPC file. Supply its path as argument 4.");
+    Check(fs::is_regular_file(input.tracked),"Cannot find linked TPCTracking file. Supply its path as argument 4.");
     int event=0;
     for (bool cascade : {false,true}) {
         auto* t=file.Get<TTree>(cascade ? "cascades" : "lambdas");
@@ -163,7 +163,7 @@ Input Open(const std::string& path,const std::string& overridePath)
     }
     TFile tracked(input.tracked.c_str(),"READ");
     auto* tree=tracked.Get<TTree>("tree");
-    Check(tree && tracked.Get<TNamed>("tracking"),"Expected a TrackTPC file");
+    Check(tree && tracked.Get<TNamed>("tracking"),"Expected a TPCTracking file");
     TTreeReader entries(tree);
     TTreeReaderValue<int> eventID(entries,"eventID");
     size_t found=0;
@@ -173,7 +173,7 @@ Input Open(const std::string& path,const std::string& overridePath)
         ++found;
         if (!it->second.pairs.empty()) input.pairEntries.push_back(entries.GetCurrentEntry());
     }
-    Check(found==input.events.size(),"Event IDs disagree with the linked TrackTPC file");
+    Check(found==input.events.size(),"Event IDs disagree with the linked TPCTracking file");
     return input;
 }
 
@@ -531,7 +531,7 @@ void Action(int key)
             view.Load(next==entries.end() ? entries.front() : *next);
         }
         Draw();
-    } catch (const std::exception& ex) { std::cerr<<"DisplayXi: "<<ex.what()<<'\n'; }
+    } catch (const std::exception& ex) { std::cerr<<"XiEventDisplay: "<<ex.what()<<'\n'; }
 }
 
 void Click()

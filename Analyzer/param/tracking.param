@@ -11,21 +11,21 @@ AdaptiveResolution    true
 Resolution            1         # scale, or mm when adaptive resolution is off
 ReadoutZ             -600       # mm
 
-# Optional recovery and standalone propagation/refit limits, in mm
+# Cluster recovery and EventDisplay propagation limits, in mm
 BadClusterRemoval     true      # prune before assigning free clusters
 MaxClusterPull        4         # dimensionless sqrt(pullXY^2 + pullZ^2)
 PropagationSearch     false
 Extension             400
 XYTolerance           7
 ZTolerance            12
-IncludeAssigned       false     # PropagateTPC only
+IncludeAssigned       false     # EventDisplay propagation only
 
 # Choose exactly one momentum correction. Failed fits retain the helix momentum.
 EnergyLossCorrection  genfit    # genfit (TGeo), kalman (P20) or off
 DEdxScale             0.58      # nominal 0.58, response curves rescaled by DEdxScale / 0.58
 MassGeV               0         # kalman only, 0 chooses pion/proton from dE/dx
 
-# TPCTrack and RefitTPC use this geometry for GenFit. It matches the full pad layers.
+# TPCTracking and live EventDisplay use this geometry for GenFit. It matches the full pad layers.
 GenfitGeometry       ../../param/Geometry/LAMPSGeometry.root    # relative to the manifest, or cwd for --set
 GenfitCovariance     cluster  # cluster, adaptive or constant
 GenfitUseTOF         true     # add timing to PID for matched hits, resolution in performance.param

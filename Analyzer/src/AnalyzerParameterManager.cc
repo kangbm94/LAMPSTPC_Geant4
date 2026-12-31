@@ -70,8 +70,6 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
     if (p.energyLoss!="genfit" && p.energyLoss!="kalman" && p.energyLoss!="off")
         throw std::runtime_error("TRACKING.EnergyLossCorrection must be genfit, kalman or off");
     p.mass = number("TRACKING","MassGeV",true);
-    // RefitTPC follows the input's correction mode, independently of the
-    // current TPCTrack mode. Resolve the configured path for either command.
     if (tracking.Has("GenfitGeometry")) {
         const auto& path=tracking.Get("GenfitGeometry").text;
         if (path!="off") {
@@ -95,6 +93,9 @@ void AnalyzerParameterManager::Load(const std::filesystem::path& config, const O
         try { TPCParticleID::Lookup(p.genfit.absPdg); }
         catch (const std::invalid_argument& e) { throw std::runtime_error(std::string("GenfitAbsPdg: ")+e.what()); }
     }
+    if (files.Section("DISPLAY").Has("EventDisplayBufferCount"))
+        p.eventDisplayBufferCount = get("DISPLAY","EventDisplayBufferCount");
+    if (p.eventDisplayBufferCount<1) throw std::runtime_error("EventDisplayBufferCount must be positive");
     p.entry = get("DISPLAY","Entry");
     p.track = get("DISPLAY","Track");
     p.cluster = get("DISPLAY","Cluster");

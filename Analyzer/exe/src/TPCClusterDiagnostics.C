@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <iostream>
 
-void DisplayClusters(const char* file=nullptr, Long64_t entry=0, int cluster=-1,
+void TPCClusterDiagnostics(const char* file=nullptr, Long64_t entry=0, int cluster=-1,
                      double maxZSpan=15., bool crossSectors=true,
                      const char* source="auto", const char* output="")
 {
@@ -24,9 +24,12 @@ void DisplayClusters(const char* file=nullptr, Long64_t entry=0, int cluster=-1,
             const auto drift=(path.parent_path()/(path.stem().string()+"_drift")).string();
             pad_view::detail::DrawDrift(true)->SaveAs((drift+path.extension().string()).c_str());
             pad_view::detail::s.drift->SaveTable(drift+".csv");
+            const auto stem=(path.parent_path()/(path.stem().string()+"_diffusion")).string();
+            if (auto* cv=pad_view::detail::DrawDiffusion(stem+".csv"))
+                cv->SaveAs((stem+path.extension().string()).c_str());
         }
     } catch (const std::exception& ex) {
-        std::cerr << "DisplayClusters: " << ex.what() << std::endl;
+        std::cerr << "TPCClusterDiagnostics: " << ex.what() << std::endl;
         if (gROOT->IsBatch()) gSystem->Exit(1);
     }
 }

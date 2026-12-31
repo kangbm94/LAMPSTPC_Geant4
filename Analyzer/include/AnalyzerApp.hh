@@ -9,9 +9,13 @@ struct Run {
     const AnalyzerParameterManager& params;
     std::string input, second, output;
     bool interactive;
+    bool refit = false, propagate = false;
+    // Displays retain their loaders through the ROOT event loop.
+    mutable void (*onClose)() = nullptr;
+    ~Run() { if (onClose) onClose(); }
 };
 /// Selects the command-line options and output format for a compiled program.
-enum class Mode { Tracking, Display, RootFile, Figures, Report };
+enum class Mode { Tracking, Display, RootFile, Figures };
 void RegisterCallbacks();
 using Function = void (*)(const Run&);
 /// Parse options, load settings, prepare ROOT and invoke the selected command.

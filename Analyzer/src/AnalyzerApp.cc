@@ -31,18 +31,17 @@ fs::path Home(const fs::path& executable)
 
 bool HasEntry(const std::string& name, Mode mode)
 {
-    return (mode==Mode::Display && name!="PadLookup") || mode==Mode::Report;
+    return mode==Mode::Display && name!="PadLookup";
 }
 
 bool HasTrack(const std::string& name)
 {
-    return name=="EventDisplay" || name=="HitDisplay" ||
-           name=="DisplayRefitTPC" || name=="PropagateTPC";
+    return name=="EventDisplay" || name=="TPCHitSmearingDiagnostics";
 }
 
 bool HasCluster(const std::string& name)
 {
-    return name=="ClusterDisplay" || name=="DisplayRefitTPC";
+    return name=="TPCClusterDiagnostics" || name=="EventDisplay";
 }
 
 void Help(const std::string& name, Mode mode, int first, int last)
@@ -58,15 +57,19 @@ void Help(const std::string& name, Mode mode, int first, int last)
     if (mode!=Mode::Figures)
         std::cout<<"  -o, --output NAME        filename under Analyzer/out/"<<name<<"/\n";
     if (HasEntry(name,mode)) std::cout<<"  --entry N                zero-based event entry\n";
-    if (name=="HitDisplay") std::cout<<"  --track N                Geant4 track ID (0 selects automatically)\n";
+    if (name=="TPCHitSmearingDiagnostics") std::cout<<"  --track N                Geant4 track ID (0 selects automatically)\n";
     else if (HasTrack(name)) std::cout<<"  --track N                zero-based track index\n";
     if (HasCluster(name)) std::cout<<"  --cluster N              zero-based cluster index\n";
-    if (name=="EventDisplay") std::cout<<"  --where EXPR             all, ambiguous, disagree or a ROOT cut\n";
+    if (name=="EventDisplay") std::cout<<"  INPUT.root               Geant4 (on demand) or tracked (saved tracks)\n"
+        <<"  SECOND.root              optional Geant4 overlay or pre-refit tracked file\n"
+        <<"  --propagate              inspect nearby clusters (--cluster selects a match)\n"
+        <<"                           save a snapshot and .txt report, or use -o NAME.txt\n"
+        <<"  --refit                  compare before/after cluster refit (--cluster selects focus)\n"
+        <<"  --where EXPR             tracked input only: all, ambiguous, disagree or a ROOT cut\n";
     if (name=="TPCPerformance") std::cout<<"  --mode elementary|ion    override PERFORMANCE.Mode\n";
     if (mode==Mode::Display) std::cout<<"  --batch                  save a snapshot without opening a window\n"
         <<"  --interactive            open a window (default without -o)\n";
-    if (mode==Mode::Tracking) std::cout<<"  --interactive            show live tracking (default is batch)\n"
-        <<"  --workers N              override TRACKING.Workers\n";
+    if (mode==Mode::Tracking) std::cout<<"  --workers N              override TRACKING.Workers\n";
     std::cout<<"  -h, --help               show this help\n";
 }
 
@@ -75,17 +78,18 @@ std::string DefaultName(const std::string& name, Mode mode, const Run& r)
     const auto stem=fs::path(r.input).stem().string();
     const auto& p=r.params;
     if (mode==Mode::Tracking) return stem+"_tracked.root";
-    if (name=="RefitTPC") return stem+"_refit.root";
-    if (name=="ReconstructXi") return stem+"_xi.root";
+    if (name=="XiReconstruction") return stem+"_xi.root";
     if (name=="TPCPerformance")
         return stem+"_"+p.policy+(p.performanceMode=="ion" ? "_ion_performance.root" : "_performance.root");
     if (name=="PadLookup") return "pads.png";
     if (name=="EventDisplay" && !p.condition.empty() && p.condition!="all")
-        return stem+"_selection.png";
+        return stem+(r.propagate ? "_selection_propagation.png" : r.refit ? "_selection_refit.png" : "_selection.png");
     auto view=stem+"_e"+std::to_string(p.entry);
     if (HasTrack(name)) view+="_t"+std::to_string(p.track);
     if (HasCluster(name) && p.cluster>=0) view+="_c"+std::to_string(p.cluster);
-    return view+(mode==Mode::Report ? ".txt" : ".png");
+    if (r.refit) view+="_refit";
+    if (r.propagate) view+="_propagation";
+    return view+".png";
 }
 }
 
@@ -96,7 +100,7 @@ try {
     const auto base=Home(argv[0]);
     const auto dir=base/"out"/name;
     fs::path config=base/"param/default.conf", output;
-    bool check=false, explicitMode=false, interactive=mode==Mode::Display;
+    bool refit=false, propagate=false, check=false, explicitMode=false, interactive=mode==Mode::Display;
     AnalyzerParameterManager::Overrides overrides;
     std::vector<std::string> inputs;
     for (int i=1;i<argc;++i) {
@@ -109,7 +113,9 @@ try {
         if (arg=="--config" || arg=="-c") config=next();
         else if (arg=="--check-config") check=true;
         else if ((arg=="-o" || arg=="--output") && mode!=Mode::Figures) output=next();
-        else if (arg=="--batch" || (arg=="--interactive" && (mode==Mode::Display || mode==Mode::Tracking))) {
+        else if (arg=="--propagate" && name=="EventDisplay") propagate=true;
+        else if (arg=="--refit" && name=="EventDisplay") refit=true;
+        else if (arg=="--batch" || (arg=="--interactive" && mode==Mode::Display)) {
             interactive=arg=="--interactive";
             explicitMode=true;
         } else if (arg=="--set") {
@@ -126,6 +132,7 @@ try {
         else if (!arg.empty() && arg[0]=='-') throw std::runtime_error("Unknown option "+arg);
         else inputs.push_back(arg);
     }
+    if (refit && propagate) throw std::runtime_error("Select one initial view with --refit or --propagate");
     if (!check && (int(inputs.size())<minInputs || int(inputs.size())>maxInputs)) {
         Help(name,mode,minInputs,maxInputs);
         return 2;
@@ -134,10 +141,11 @@ try {
     AnalyzerParameterManager params{};
     params.Load(config,overrides);
     std::cout<<"Loaded "<<config<<"  method="<<params.method<<"  workers="<<params.workers
-             <<"  secondary="<<params.secondary<<"  propagation="<<params.recover
+             <<"  secondary="<<params.secondary<<"  propagationSearch="<<params.recover
              <<"  removal="<<params.removal.enabled<<"  maxPull="<<params.removal.maxPull
              <<"  Bz="<<params.bz<<" T";
     if (mode==Mode::Tracking) std::cout<<"  energyLoss="<<params.energyLoss;
+    if (name=="EventDisplay") std::cout<<"  EventDisplayBufferCount="<<params.eventDisplayBufferCount;
     if (name=="TPCPerformance") std::cout<<"  mode="<<params.performanceMode;
     std::cout<<'\n';
     if (mode==Mode::Tracking && params.energyLoss=="genfit") {
@@ -163,7 +171,9 @@ try {
     }
     inputs.resize(2);
     if (mode==Mode::Display && !explicitMode && !output.empty()) interactive=false;
-    Run run{params,inputs[0],inputs[1],{},interactive};
+    std::unique_ptr<TApplication> app;
+    Run run{params,inputs[0],inputs[1],{},interactive,
+            refit || (!propagate && name=="EventDisplay" && params.cluster>=0),propagate};
     if (output.empty() && mode!=Mode::Figures && !(interactive && mode==Mode::Display))
         output=DefaultName(name,mode,run);
     if (!output.empty()) {
@@ -172,9 +182,8 @@ try {
         const auto ext=output.extension();
         if ((mode==Mode::RootFile || mode==Mode::Tracking) && ext!=".root")
             throw std::runtime_error("Expected a .root output name");
-        if (mode==Mode::Display && ext!=".png" && ext!=".pdf" && ext!=".svg")
+        if (mode==Mode::Display && ext!=".png" && ext!=".pdf" && ext!=".svg" && !(propagate && ext==".txt"))
             throw std::runtime_error("Choose a .png, .pdf or .svg snapshot");
-        if (mode==Mode::Report && ext!=".txt") throw std::runtime_error("Choose a .txt report");
         run.output=(dir/output).string();
     }
     fs::create_directories(dir);
@@ -184,7 +193,6 @@ try {
 
     int count=1;
     char* arguments[]={argv[0],nullptr};
-    std::unique_ptr<TApplication> app;
     if (interactive) {
         app=std::make_unique<TApplication>(program,&count,arguments);
         if (gROOT->IsBatch()) throw std::runtime_error("No graphical display available. Use --batch");

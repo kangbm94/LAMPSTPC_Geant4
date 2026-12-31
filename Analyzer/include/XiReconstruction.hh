@@ -53,7 +53,7 @@ struct Pair {
 
 /// Per-track particle hypotheses and all selected Lambda, Xi and pair candidates in one event.
 struct Result {
-    std::vector<PID> pid; // indexed by the original TrackTPC index
+    std::vector<PID> pid; // indexed by the original TPCTracking index
     std::vector<Candidate> lambdas, cascades;
     std::vector<Pair> pairs;
 };

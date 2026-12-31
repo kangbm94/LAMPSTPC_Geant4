@@ -330,7 +330,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
     if (!TPCKalmanReader::FieldMatches(reco,bz)) return "Field differs from the momentum correction field";
     auto* config = reco.Get<TNamed>("tracking");
     if (!recoTree || !config || std::string(config->GetTitle()).find("source=SmearedTPC")==std::string::npos)
-        return "Expected TrackTPC output reconstructed from smeared pads";
+        return "Expected TPCTracking output reconstructed from smeared pads";
     for (auto key : {"eventID","clusterTrack","trackNClusters","trackFitted","trackLength",
                      "trackdEdx","helix_r","helix_dz","genTrackID","G4TrackID","G4TrackParentID",
                      "G4TrackPrimaryID","G4TrackPDG","G4TrackCharge","G4TrackPx","G4TrackPy","G4TrackPz",
@@ -339,7 +339,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
                      "trackElectronOwnerID","trackElectronOwnerVotes","trackElectronOwnerTotal"}) {
         if (!recoTree->GetBranch(key))
             return std::string("Tracked file is missing ")+key+
-                   ". Use a TrackTPC file with embedded electron-mode truth and ownership.";
+                   ". Use a TPCTracking file with embedded electron-mode truth and ownership.";
     }
     TTreeReader reader(recoTree);
     Truth g4{reader};
@@ -370,7 +370,7 @@ std::string Run(const std::string& tracked, const std::string& policy, double bz
         Primary row{};
         GeneratorSummary generator;
         FitQuality diagnostics;
-        TTree owners("ownership","Per-event votes in TrackTPC index order");
+        TTree owners("ownership","Per-event votes in TPCTracking index order");
         owners.Branch("eventID",&eventID);
         int genN = 0;
         owners.Branch("genN",&genN);

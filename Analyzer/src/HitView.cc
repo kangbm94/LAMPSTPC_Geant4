@@ -523,6 +523,78 @@ void projections(TPad* body,const lamps_tof::Event& tof,Hits& e,const TrackView&
 // 0 compares both paths, 1 and 2 show the full detail panels for one path.
 int viewMode=0;
 
+TCanvas* ResidualCanvas()
+{
+    return dynamic_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("lampsTPCResiduals"));
+}
+
+// Compare actual raw coordinates, before pad quantization. Electron clouds
+// may skip source steps, so matching by ordinal is valid only in single mode.
+void DrawResiduals(Event& event,int track)
+{
+    if (!event.smeared) return;
+    TVirtualPad::TContext context;
+    auto* cv=ResidualCanvas();
+    if (cv) cv->Clear();
+    else cv=new TCanvas("lampsTPCResiduals","TPC hit position residuals",1380,470);
+    cv->SetCanvasSize(1380,470);
+    cv->SetFillColor(kWhite);
+    cv->cd();
+    TLatex title;
+    title.SetTextFont(132); title.SetTextAlign(22); title.SetTextSize(.053);
+    auto& smeared=*event.smeared;
+    title.DrawLatexNDC(.5,.945,Form("Event %d    /    %s minus original raw hit    /    All hits (black), track %d (blue)",
+                                   *event.id,smeared.electrons ? "Electron centroid" : "Smeared hit",track));
+    auto* body=new TPad("residualPanels","",0.,0.,1.,.89);
+    body->SetBit(TObject::kCanDelete);
+    body->Draw();
+    body->Divide(3,1,.001,.001);
+    auto panel=[&](int n,const char* axis,const D& original,const D& shifted) {
+        body->cd(n);
+        gPad->SetTicks(1,1);
+        gPad->SetMargin(.15,.05,.155,.06);
+        D delta;
+        I ids;
+        double extent=.001;
+        for (size_t i=0;i<shifted.size();++i) {
+            const auto j=smeared.electrons ? smeared.electrons->source->at(i) : i;
+            delta.push_back(shifted[i]-original.at(j));
+            ids.push_back(event.original.rawTrack->at(j));
+            extent=std::max(extent,std::abs(delta.back()));
+        }
+        extent*=1.04;
+        TH1D all(Form("rawDelta%s",axis),"",81,-extent,extent);
+        all.SetDirectory(nullptr);
+        all.SetStats(false);
+        all.SetLineColor(kBlack);
+        all.SetLineWidth(2);
+        all.GetXaxis()->SetTitle(Form("#Delta#it{%s} (mm)",axis));
+        all.GetYaxis()->SetTitle("Hits");
+        for (auto* ax:{all.GetXaxis(),all.GetYaxis()}) {
+            ax->SetTitleFont(132); ax->SetLabelFont(132);
+            ax->SetTitleSize(.06); ax->SetLabelSize(.05); ax->SetTitleOffset(1.12);
+            ax->SetNdivisions(505);
+        }
+        TH1D selected(all);
+        selected.SetName(Form("trackDelta%s",axis));
+        selected.SetLineColor(kBlue+1);
+        for (size_t i=0;i<delta.size();++i) {
+            all.Fill(delta[i]);
+            if (ids[i]==track) selected.Fill(delta[i]);
+        }
+        all.SetMaximum(std::max(1.,all.GetMaximum()*1.22));
+        all.DrawCopy("HIST");
+        selected.DrawCopy("HIST SAME");
+        title.SetTextSize(.047);
+        title.DrawLatexNDC(.55,.885,Form("Mean %.3g mm     RMS %.3g mm",all.GetMean(),all.GetRMS()));
+    };
+    panel(1,"x",*event.original.rx,*smeared.rx);
+    panel(2,"y",*event.original.ry,*smeared.ry);
+    panel(3,"z",*event.original.rz,*smeared.rz);
+    cv->Modified();
+    cv->Update();
+}
+
 TCanvas* Show(Long64_t entry, int trackID=0) {
     std::unique_ptr<TFile> file(TFile::Open(filename.c_str(),"READ"));
     if (!file || file->IsZombie()) return nullptr;
@@ -558,11 +630,11 @@ TCanvas* Show(Long64_t entry, int trackID=0) {
     Colors c;
     auto* canvas=dynamic_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("lampsTPCDisplay"));
     if (!canvas) {
-        canvas=new TCanvas("lampsTPCDisplay","LAMPS TPC event display",1600,974);
+        canvas=new TCanvas("lampsTPCDisplay","LAMPS TPC hit smearing",1600,974);
         if (gROOT->IsBatch()) canvas->SetCanvasSize(1600,974);
         canvas->SetFillColor(c.ink);
         canvas->Range(0,0,1600,974);
-        label(24,934,gROOT->IsBatch() ? "LAMPS   /   TPC event display" : "LAMPS TPC",23,kWhite,12,true);
+        label(24,934,gROOT->IsBatch() ? "LAMPS   /   TPC hit smearing" : "LAMPS TPC",23,kWhite,12,true);
         if (gROOT->IsBatch()) {
             label(1124,934,"#bullet  Raw",18,TColor::GetColor("#65D9EC"),12,true);
             label(1250,934,"#circ  Pad hit",18,TColor::GetColor("#FFB180"),12,true);
@@ -638,6 +710,7 @@ TCanvas* Show(Long64_t entry, int trackID=0) {
     canvas->cd();
     canvas->Modified();
     canvas->Update();
+    DrawResiduals(e,t.id);
     return canvas;
 }
 

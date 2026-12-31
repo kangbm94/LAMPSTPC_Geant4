@@ -128,7 +128,7 @@ std::string Study(const char* name,const char* refit,int stride,double readout,
         return "Diffusion coefficients must be finite and nonnegative";
     TFile file(name,"READ");
     auto* tree=file.Get<TTree>("tree");
-    if (!tree || !tree->GetBranch("patternflag")) return "Expected TrackTPC output with pattern flags";
+    if (!tree || !tree->GetBranch("patternflag")) return "Expected TPCTracking output with pattern flags";
     const auto* config=file.Get<TNamed>("tracking");
     const auto fit=TPCFitOptions::FromMetadata(config ? config->GetTitle() : "");
     Input a(tree);
@@ -138,7 +138,7 @@ std::string Study(const char* name,const char* refit,int stride,double readout,
         other.reset(TFile::Open(refit,"READ"));
         auto* next=other ? other->Get<TTree>("tree") : nullptr;
         if (!next || !other->Get("refit") || next->GetEntries()!=tree->GetEntries())
-            return "Expected matching RefitTPC output";
+            return "Expected matching tracking output with cluster refitting enabled";
         b=std::make_unique<Input>(next);
     }
     const Long64_t entries=limit ? std::min(limit,tree->GetEntries()) : tree->GetEntries();

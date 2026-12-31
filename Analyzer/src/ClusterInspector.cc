@@ -120,6 +120,7 @@ void Build(const Colors& c)
     Button(cv,"+5 mm","pad_view::Adjust(5)",1282,867,82,c.band);
     Button(cv,"Sectors","pad_view::ToggleSectors()",1378,867,90,c.faint);
     Button(cv,"Charge","pad_view::Charge()",1478,867,90,c.band);
+    Button(cv,"Diffusion","pad_view::Diffusion()",459,15,108,c.band);
     Button(cv,"Global","pad_view::Global()",580,15,110,c.band);
     Button(cv,"Neighbor","pad_view::Neighbor()",705,15,130,c.pale);
     Button(cv,"Z range","pad_view::ToggleRange()",850,15,116,c.faint);

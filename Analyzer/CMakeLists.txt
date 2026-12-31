@@ -19,14 +19,14 @@ add_library(AnalyzerCore STATIC
     src/TPCSecondarySearch.cc src/TPCTrackFit.cc src/TPCTrackFollowing.cc
     src/TPCPerformance.cc src/TPCTOF.cc src/TPCPerformancePlots.cc src/TPCPIDScores.cc src/TPCPositionPlots.cc
     src/TPCDisplayHelix.cc src/TPCDisplaySelection.cc src/XiReconstruction.cc
-    src/ClusterInput.cc src/ClusterCharge.cc src/ClusterInspector.cc src/ClusterOverview.cc)
+    src/ClusterInput.cc src/ClusterCharge.cc src/TPCDiffusion.cc src/ClusterInspector.cc src/ClusterOverview.cc)
 target_compile_features(AnalyzerCore PUBLIC cxx_std_17)
 target_include_directories(AnalyzerCore PUBLIC include ../include)
 target_link_libraries(AnalyzerCore PUBLIC ROOT::Core ROOT::RIO ROOT::Tree ROOT::TreePlayer
     ROOT::Hist ROOT::Graf ROOT::Gpad ROOT::Gui ROOT::Physics ROOT::MathCore ROOT::Minuit2
     Threads::Threads)
 
-option(LAMPS_WITH_GENFIT "Build GenFit support for TPCTrack" ON)
+option(LAMPS_WITH_GENFIT "Build GenFit support for TPCTracking" ON)
 if(LAMPS_WITH_GENFIT)
     add_subdirectory(../genfit/LAMPSGenfit LAMPSGenfit)
     target_sources(AnalyzerCore PRIVATE src/GenfitManager.cc)
@@ -37,7 +37,7 @@ endif()
 # Compile the display, TPC studies and Xi entry points once. The ROOT macros
 # and native commands share the same implementations and event types.
 add_library(AnalyzerPrograms STATIC src/AnalyzerApp.cc src/AnalyzerParameterManager.cc
-            exe/Displays.cc exe/Studies.cc exe/Cascades.cc)
+            exe/LAMPSTracking.cc exe/LAMPSPerformanceStudy.cc exe/XiReconstruction.cc)
 target_compile_definitions(AnalyzerPrograms PRIVATE ANALYZER_COMPILED)
 target_link_libraries(AnalyzerPrograms PUBLIC AnalyzerCore)
 
@@ -57,23 +57,17 @@ function(add_analyzer name mode min_inputs max_inputs)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/${name}")
 endfunction()
 
-add_analyzer(TPCTrack              Tracking 1 1)
-add_analyzer(EventDisplay          Display  1 2)
-add_analyzer(ClusterDisplay        Display  1 1)
-add_analyzer(HitDisplay            Display  1 1)
-add_analyzer(PadLookup             Display  0 0)
+add_analyzer(TPCTracking                Tracking 1 1)
+add_analyzer(EventDisplay               Display  1 2)
+add_analyzer(TPCClusterDiagnostics      Display  1 1)
+add_analyzer(TPCHitSmearingDiagnostics  Display  1 1)
+add_analyzer(PadLookup                  Display  0 0)
 target_sources(PadLookup PRIVATE exe/PadLookup.cc)
-add_analyzer(RefitTPC              RootFile 1 1)
-add_analyzer(DisplayRefitTPC       Display  1 2)
-add_analyzer(PropagateTPC          Report   1 1)
-add_analyzer(CompareTPCRefit       Figures  2 2)
-add_analyzer(TPCPerformance        RootFile 1 1)
-add_analyzer(TPCPositionResolution Figures  1 2)
-add_analyzer(CheckTPCDiffusion     Figures  1 1)
-add_analyzer(ReconstructXi         RootFile 1 1)
-add_analyzer(DisplayXi             Display  1 2)
-add_analyzer(XiEfficiency          Figures  1 1)
-add_analyzer(CompareXiHough        Figures  2 2)
+add_analyzer(TPCPerformance             RootFile 1 1)
+add_analyzer(TPCPositionResolution      Figures  1 2)
+add_analyzer(XiReconstruction           RootFile 1 1)
+add_analyzer(XiEventDisplay             Display  1 2)
+add_analyzer(XiReconstructionEfficiency Figures  1 1)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -87,8 +81,12 @@ if(BUILD_TESTING)
     set_target_properties(AnalyzerTest PROPERTIES ENABLE_EXPORTS ON)
     add_test(NAME AnalyzerSettingsAndCallbacks COMMAND AnalyzerTest
              "${CMAKE_CURRENT_SOURCE_DIR}/param/default.conf")
-    add_test(NAME AnalyzerCLI COMMAND TPCTrack --check-config --workers 4 --set TRACKING.EnergyLossCorrection=off)
+    add_test(NAME AnalyzerCLI COMMAND TPCTracking --check-config --workers 4 --set TRACKING.EnergyLossCorrection=off)
     set_tests_properties(AnalyzerCLI PROPERTIES PASS_REGULAR_EXPRESSION "workers=4 ")
+    add_test(NAME TrackingBatchOnly COMMAND TPCTracking --interactive --check-config)
+    set_tests_properties(TrackingBatchOnly PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME EventDisplayBuffer COMMAND EventDisplay --check-config --refit --set DISPLAY.EventDisplayBufferCount=3)
+    set_tests_properties(EventDisplayBuffer PROPERTIES PASS_REGULAR_EXPRESSION "EventDisplayBufferCount=3")
     find_program(ROOT_EXECUTABLE NAMES root HINTS "${ROOT_BINDIR}")
     if(ROOT_EXECUTABLE)
         foreach(test IN ITEMS Tracking Kalman PositionResolution HitPropagation ClusterRefit DisplayHelix Performance Xi XiView)

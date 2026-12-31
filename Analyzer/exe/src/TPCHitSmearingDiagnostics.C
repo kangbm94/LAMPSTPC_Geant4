@@ -5,7 +5,7 @@
 #include "../../include/LoadAnalyzer.hh"
 
 // Reset the selection when opening a new file. Navigation stays in the current view.
-void LAMPSTPCDisplay(const char* file, Long64_t entry, int trackID, const char* output="")
+void TPCHitSmearingDiagnostics(const char* file, Long64_t entry, int trackID, const char* output="")
 {
     lamps_display::viewMode = 0;
     lamps_display::filename = file;
@@ -14,11 +14,16 @@ void LAMPSTPCDisplay(const char* file, Long64_t entry, int trackID, const char* 
         if (gROOT->IsBatch()) gSystem->Exit(1);
         return;
     }
-    if (output && *output) canvas->SaveAs(output);
+    if (output && *output) {
+        canvas->SaveAs(output);
+        const std::filesystem::path path(output);
+        const auto residuals=path.parent_path()/(path.stem().string()+"_residuals"+path.extension().string());
+        if (auto* cv=lamps_display::ResidualCanvas()) cv->SaveAs(residuals.string().c_str());
+    }
 }
 
 // Keep the three-argument form for callers that let the display choose the track.
-void LAMPSTPCDisplay(const char* file="Out/pions.root", Long64_t entry=0, const char* output="")
+void TPCHitSmearingDiagnostics(const char* file="Out/pions.root", Long64_t entry=0, const char* output="")
 {
-    LAMPSTPCDisplay(file,entry,0,output);
+    TPCHitSmearingDiagnostics(file,entry,0,output);
 }

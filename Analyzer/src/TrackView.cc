@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <iostream>
 #include <functional>
+#include <list>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -40,6 +41,8 @@ struct Track {
     std::vector<Point> points;
     D arc;
     double energy, dedx, chi2 = 0.;
+    bool fitted=false;
+    double length=0.;
     bool genfit = false;
     double correctedP = TPCKalmanResult::missing;
     int ndf = 0;
@@ -52,9 +55,12 @@ struct Event {
     TPCHitClustering policy;
     bool smeared=false, hasRaw=false, hasOwnership=false;
     D x,y,z,energy,cx,cy,cz,rx,ry;
-    I sector,layer,row,charge,cluster,owner;
+    I sector,layer,row,charge,cluster,owner,clusterLayer;
     std::vector<Track> tracks;
     std::vector<TrackVotes> votes;
+    // Pre-refit track geometry only. Both stages share the same hit data.
+    std::vector<Track> initial;
+    I initialOwner;
     lamps_tof::Event tof;
 };
 
@@ -63,7 +69,7 @@ void Check(bool ok, const std::string& message)
     if (!ok) throw std::runtime_error(message);
 }
 
-// Live previews and older tracking files can use the matching simulation for overlays.
+// Older tracking files can use the matching simulation for overlays.
 // Check the event and pad samples before displaying anything from that file.
 bool ReadGeant4(Event& e, const std::string& path)
 {
@@ -92,7 +98,7 @@ Event Load(const std::string& name, Long64_t entry, const std::string& rawFile)
     TDirectory::TContext ctx;
     std::unique_ptr<TFile> f(TFile::Open(name.c_str(),"READ"));
     auto* tree=f && !f->IsZombie() ? f->Get<TTree>("tree") : nullptr;
-    Check(tree && tree->GetBranch("helix_cx"),"Expected a TrackTPC output file");
+    Check(tree && tree->GetBranch("helix_cx"),"Expected a TPCTracking output file");
     Event e;
     e.file=name;
     e.hasOwnership=tree->GetBranch("trackClusterOwnerID")!=nullptr;
@@ -105,6 +111,7 @@ Event Load(const std::string& name, Long64_t entry, const std::string& rawFile)
     std::istringstream options(config->GetTitle());
     for (std::string token;options>>token;) {
         if (token.rfind("maxZSpan=",0)==0) e.policy.maxZSpan=std::stod(token.substr(9));
+        if (token.rfind("padSigmaZ=",0)==0) e.policy.padSigmaZ=std::stod(token.substr(10));
         if (token.rfind("crossSectors=",0)==0) e.policy.crossSectors=token.substr(13)!="0";
     }
     TTreeReader reader(tree);
@@ -128,6 +135,11 @@ Event Load(const std::string& name, Long64_t entry, const std::string& rawFile)
     TTreeReaderValue<std::vector<std::string>> methods(reader,"trackMethod");
     TPCKalmanReader kalman(reader);
     TTreeReaderValue<D> chi2(reader,"trackChi2");
+    // Older display files without propagation metadata still support browsing.
+    std::unique_ptr<TTreeReaderValue<D>> length;
+    std::unique_ptr<TTreeReaderValue<I>> clusterLayer;
+    if (tree->GetBranch("trackLength")) length=std::make_unique<TTreeReaderValue<D>>(reader,"trackLength");
+    if (tree->GetBranch("clusterLayer")) clusterLayer=std::make_unique<TTreeReaderValue<I>>(reader,"clusterLayer");
     std::unique_ptr<TTreeReaderValue<I>> ndf;
     if (tree->GetBranch("trackNdf")) ndf = std::make_unique<TTreeReaderValue<I>>(reader,"trackNdf");
     Check(reader.SetEntry(entry)==TTreeReader::kEntryValid,"Cannot read tracking branches");
@@ -142,6 +154,7 @@ Event Load(const std::string& name, Long64_t entry, const std::string& rawFile)
     e.cx=*cx; e.cy=*cy; e.cz=*cz;
     e.sector=*sector; e.layer=*layer; e.row=*row; e.charge=*charge;
     e.cluster=*cluster; e.owner=*owner;
+    if (clusterLayer) e.clusterLayer=**clusterLayer;
     for (auto n : {y->size(),z->size(),energy->size(),sector->size(),layer->size(),
                    row->size(),charge->size(),cluster->size()})
         Check(n==x->size(),"Inconsistent pad data");
@@ -162,7 +175,9 @@ Event Load(const std::string& name, Long64_t entry, const std::string& rawFile)
             Check(owner->at(c)==int(i),"Inconsistent track membership");
             t.points.push_back({cx->at(c),cy->at(c),cz->at(c)});
         }
-        if (fitted->at(i)) {
+        t.fitted=fitted->at(i);
+        if (length) t.length=(**length).at(i);
+        if (t.fitted) {
             t.status="Stored fit";
             t.chi2=chi2->at(i);
             t.genfit=kalman.IsGenfit();
@@ -600,20 +615,24 @@ void Build(const Colors& c)
     if (!canvas->GetAutoExec()) canvas->ToggleAutoExec();
     canvas->cd();
     if (!gROOT->IsBatch()) {
-        const char* labels[]={"Raw","Pad hits","Clusters","Helix","TOF","< Event","Event >","< Track","Track >","Inspect Z"};
-        for (int i=0;i<10;++i) {
-            const double lo=654+i*92+(i>4?12:0);
-            TString cmd=i==9 ? "tpc_view::Inspect()" : i<5 ? Form("tpc_view::Toggle(%d)",i) :
+        const char* labels[]={"Raw","Pad hits","Clusters","Helix","TOF","< Event","Event >","< Track","Track >","Inspect Z","Refit","Propagate"};
+        for (int i=0;i<12;++i) {
+            const double lo=649+i*77+(i>4?10:0);
+            TString cmd=i==11 ? "tpc_view::Propagate()" : i==10 ? "tpc_view::Refit()" : i==9 ? "tpc_view::Inspect()" : i<5 ? Form("tpc_view::Toggle(%d)",i) :
                                Form("tpc_view::Move(%d,%d)",i<7 ? 0 : 1,i%2 ? -1 : 1);
-            auto* button=new TButton(labels[i],cmd,lo/width,778./height,(lo+85)/width,814./height);
+            auto* button=new TButton(labels[i],cmd,lo/width,778./height,(lo+(i==11?86:72))/width,814./height);
             button->SetFillColor(i==9?c.highlight:c.light);
             button->SetTextColor(c.navy);
-            button->SetTextSize(.43);
+            button->SetTextSize(.39);
             button->SetBorderSize(0);
             button->Draw();
         }
     }
 }
+
+void ResetRefit();
+void RefreshRefit();
+void RefreshPropagation();
 
 void Draw()
 {
@@ -672,6 +691,8 @@ void Draw()
     canvas->cd();
     canvas->Modified();
     canvas->Update();
+    RefreshRefit();
+    RefreshPropagation();
 }
 
 void Select(int index)
@@ -774,7 +795,7 @@ void Inspect()
         pad_view::Open(e.file,e.entry,closest,e.policy.maxZSpan,e.policy.crossSectors,
                        e.smeared ? "smeared" : "unsmeared");
     } catch (const std::exception& ex) {
-        std::cerr << "DisplayClusters: " << ex.what() << std::endl;
+        std::cerr << "TPCClusterDiagnostics: " << ex.what() << std::endl;
     }
 }
 
@@ -782,6 +803,7 @@ void Show(Event e,int track)
 {
     if (track<0 || (track && track>=int(e.tracks.size())))
         throw std::out_of_range("Invalid zero-based track index");
+    ResetRefit();
     view.event=std::move(e);
     view.selectedTOF=-1;
     const auto& data=view.event;
@@ -874,22 +896,76 @@ void Move(int byTrack,int direction)
     }
 }
 
-// Browse the input independently of the sequential writer. Never open its partial output.
-bool Preview(const std::string& input,const TPCAnalysisManager& manager,const std::string& source)
+void DisplayFits(const Event& e,const std::vector<TPCHelixTrack>& fits,
+                 std::vector<Track>& tracks,I& owner)
+{
+    tracks.clear();
+    owner.assign(e.cx.size(),-1);
+    for (const auto& h : fits) {
+        Track t;
+        t.helix={h.helix_cx,h.helix_cy,h.helix_r,h.phi0,h.helix_z0,h.helix_dz,h.sense};
+        t.method=h.method;
+        t.fitted=h.fitted;
+        t.length=h.length;
+        t.status=h.fitted ? "Live fit" : "Seed";
+        t.genfit=std::isfinite(h.genfitP);
+        t.correctedP=t.genfit ? h.genfitP : h.kalman.momentum;
+        t.energy=h.edep; t.dedx=h.dEdx; t.chi2=h.chi2; t.ndf=h.ndf;
+        for (int j : h.clusterIndices) {
+            owner.at(j)=int(tracks.size());
+            t.points.push_back({e.cx[j],e.cy[j],e.cz[j]});
+        }
+        t.arc=t.helix.Arcs(t.points);
+        tracks.push_back(std::move(t));
+    }
+}
+
+// Lazily reconstruct only requested entries. Revisit recently viewed events
+// without rerunning pattern recognition or keeping an entire run in memory.
+EventLoader Buffered(EventLoader load,size_t capacity)
+{
+    Check(capacity>0,"The event buffer must hold at least one entry");
+    return [load=std::move(load),capacity,cache=std::list<Event>{}](Long64_t i) mutable {
+        const auto found=std::find_if(cache.begin(),cache.end(),[i](const Event& e){return e.entry==i;});
+        if (found!=cache.end()) cache.splice(cache.begin(),cache,found);
+        else {
+            cache.push_front(load(i));
+            if (cache.size()>capacity) cache.pop_back();
+        }
+        return cache.front();
+    };
+}
+
+void Preview(const std::string& input,const TPCAnalysisManager& manager,const std::string& source,
+             Long64_t entry,int track,size_t capacity)
 {
     TDirectory::TContext context;
     std::shared_ptr<TFile> file(TFile::Open(input.c_str(),"READ"));
     auto* tree=file && !file->IsZombie() ? file->Get<TTree>("tree") : nullptr;
     if (!tree || !tree->GetBranch("eventID") || !tree->GetEntries()) {
-        std::cerr << "No Geant4 events to display in " << input << '\n';
-        return false;
+        throw std::runtime_error("No Geant4 events to display in "+input);
     }
     const auto prefix=tpc_io::PadPrefix(*tree,source);
-    Open([file,tree,prefix,input,manager](Long64_t i) {
+    auto load=[file,tree,prefix,input,manager](Long64_t i) {
+        std::cout<<"Reconstructing entry "<<i<<std::endl;
         TDirectory::TContext context;
         tpc_io::PadReader reader(tree,prefix);
+        auto overlay=lamps_tof::Reader::Bind(*tree,reader.reader);
+        std::unique_ptr<TTreeReaderValue<D>> rawX,rawY;
+        if (tree->GetBranch("TPCrawX") && tree->GetBranch("TPCrawY")) {
+            rawX=std::make_unique<TTreeReaderValue<D>>(reader.reader,"TPCrawX");
+            rawY=std::make_unique<TTreeReaderValue<D>>(reader.reader,"TPCrawY");
+        }
+#ifdef LAMPS_HAS_GENFIT
+        tpc_performance::TOFMatcher::HitReader tof(reader.reader,*tree);
+#endif
         auto event=reader.Read(i);
-        manager.Process(event);
+#ifdef LAMPS_HAS_GENFIT
+        if (!manager.genfit.geometry.empty() && manager.genfit.useTOF && !manager.genfit.absPdg)
+            event.tofHits=tof.Read();
+#endif
+        std::vector<TPCHelixTrack> initial;
+        manager.Process(event,&initial);
         tpc_io::TrackedEvent row;
         row.Set(event,manager.fit);
         Event e;
@@ -903,27 +979,18 @@ bool Preview(const std::string& input,const TPCAnalysisManager& manager,const st
         e.energy=std::move(row.hitEdep); e.charge=std::move(row.hitNElectrons);
         e.sector=std::move(row.hitSector); e.layer=std::move(row.hitLayer); e.row=std::move(row.hitRow);
         e.cx=std::move(row.clusterX); e.cy=std::move(row.clusterY); e.cz=std::move(row.clusterZ);
-        e.cluster=std::move(row.hitCluster); e.owner=std::move(row.clusterTrack);
-        for (const auto& h : event.tracks) {
-            Track t;
-            t.helix={h.helix_cx,h.helix_cy,h.helix_r,h.phi0,h.helix_z0,h.helix_dz,h.sense};
-            t.method=h.method;
-            t.status=h.fitted ? "Live fit" : "Seed";
-            t.genfit=std::isfinite(h.genfitP);
-            t.correctedP=t.genfit ? h.genfitP : h.kalman.momentum;
-            t.energy=h.edep; t.dedx=h.dEdx; t.chi2=h.chi2; t.ndf=h.ndf;
-            for (int j : h.clusterIndices) t.points.push_back({e.cx[j],e.cy[j],e.cz[j]});
-            t.arc=t.helix.Arcs(t.points);
-            e.tracks.push_back(std::move(t));
+        e.cluster=std::move(row.hitCluster);
+        e.clusterLayer=std::move(row.clusterLayer);
+        DisplayFits(e,event.tracks,e.tracks,e.owner);
+        DisplayFits(e,initial,e.initial,e.initialOwner);
+        if (overlay) e.tof=overlay->Read();
+        if (rawX && (**rawX).size()==(**rawY).size()) {
+            e.rx=**rawX;
+            e.ry=**rawY;
+            e.hasRaw=true;
         }
-        e.hasRaw=ReadGeant4(e,input);
         return e;
-    },0,0);
-    return true;
-}
-
-void UseStored(const std::string& name)
-{
-    if (Canvas()) Show(name,view.event.entry,std::max(0,view.selected),"");
+    };
+    Open(Buffered(std::move(load),capacity),entry,track);
 }
 } // namespace tpc_view

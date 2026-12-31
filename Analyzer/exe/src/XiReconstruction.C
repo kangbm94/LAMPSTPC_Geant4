@@ -2,7 +2,7 @@
 /// @brief Build Lambda and Xi decay candidates from fitted tracks using dE/dx and decay geometry.
 /// Write candidate and pair trees to a separate ROOT file. MC matching follows reconstruction.
 
-// From build/: root -l -b -q 'Analyzer/exe/src/ReconstructXi.C("Out/xi_tracked.root")'
+// From build/: root -l -b -q 'Analyzer/exe/src/XiReconstruction.C("Out/xi_tracked.root")'
 #ifdef ANALYZER_COMPILED
 #include "../../include/XiReconstruction.hh"
 #else
@@ -373,7 +373,7 @@ std::string Run(const std::string& tracked, const std::string& output, double bz
     TFile input(tracked.c_str(),"READ");
     if (!TPCKalmanReader::FieldMatches(input,bz)) return "Field differs from the momentum correction field";
     auto* tree = input.Get<TTree>("tree");
-    if (!tree || !input.Get<TNamed>("tracking")) return "Expected TrackTPC output";
+    if (!tree || !input.Get<TNamed>("tracking")) return "Expected TPCTracking output";
     for (auto key : {"eventID","trackFitted","trackdEdx","helix_cx","helix_cy","helix_r","helix_phi0",
                      "helix_z0","helix_dz","helix_sense"})
         if (!tree->GetBranch(key)) return std::string("Missing track branch ")+key;
@@ -405,14 +405,14 @@ std::string Run(const std::string& tracked, const std::string& output, double bz
 }
 }
 
-void ReconstructXi(const char* tracked="Out/xi_tracked.root", const char* output="",
+void XiReconstruction(const char* tracked="Out/xi_tracked.root", const char* output="",
                    double bz=1., double maxDca=10., double lambdaWindow=.015, double xiWindow=.025,
                    double pidAmbiguity=.25, double pidScale=tpc_p20::defaultDEdxScale, double baryonSearch=100.)
 {
     const auto error = xi_reco::Run(tracked,output,bz,
         {maxDca,lambdaWindow,xiWindow,pidAmbiguity,pidScale,baryonSearch});
     if (!error.empty()) {
-        std::cerr << "ReconstructXi: " << error << std::endl;
+        std::cerr << "XiReconstruction: " << error << std::endl;
         if (gROOT->IsBatch()) gSystem->Exit(1);
     }
 }

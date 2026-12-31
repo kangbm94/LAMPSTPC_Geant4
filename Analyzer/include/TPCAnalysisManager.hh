@@ -6,7 +6,6 @@
 #include "TPCSecondarySearch.hh"
 #include "TPCClusterRefit.hh"
 #include "TPCKalmanFilter.hh"
-#include <functional>
 #include <memory>
 #include <string>
 
@@ -86,14 +85,15 @@ public:
     TPCKalmanFilter energyLoss;
     GenfitSettings genfit;
 
+    // EventDisplay optionally captures the initial fits before cluster changes.
     // Workers stop before TGeo. Sequential callers and previews use Process.
-    void Reconstruct(TPCEvent& event) const;
-    void Process(TPCEvent& event) const;
+    void Reconstruct(TPCEvent& event, std::vector<TPCHelixTrack>* beforeRefit = nullptr) const;
+    void Process(TPCEvent& event, std::vector<TPCHelixTrack>* beforeRefit = nullptr) const;
     void InitializeGenfit();
     static std::string DefaultOutput(const std::string& input);
     // source is auto, smeared or unsmeared. An empty output derives a name from input.
     void Run(const std::string& input, const std::string& output = "",
-             const std::string& source = "auto", const std::function<void()>& poll = {}) const;
+             const std::string& source = "auto") const;
 private:
     std::shared_ptr<GenfitManager> OpenGenfit() const;
     std::shared_ptr<GenfitManager> liveGenfit_;

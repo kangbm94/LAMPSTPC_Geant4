@@ -12,6 +12,7 @@ namespace pad_view {
 void Global();
 void Charge();
 void Drift();
+void Diffusion();
 TCanvas* Open(const std::string& file,Long64_t entry,int cluster,double maxZSpan,
               bool crossSectors,const std::string& source);
 }
@@ -34,7 +35,7 @@ struct DriftStudy;
 struct Inspector : TPCClusterStudy {
     std::shared_ptr<ChargeSample> charge;
     std::shared_ptr<DriftStudy> drift;
-    std::string file,prefix;
+    std::string file,prefix,simulation;
     Long64_t entry=0,entries=0;
     int event=0,page=0;
     double low=0.,high=0.;
@@ -133,5 +134,7 @@ void Axes(TPad* p,double x,double y,double u,double v,const char* tx,const char*
 TCanvas* EventCanvas();
 void DrawEvent();
 TCanvas* DrawCharge(bool open=false);
+std::string SimulationFile();
+TCanvas* DrawDiffusion(const std::string& table="");
 TCanvas* DrawDrift(bool open=false);
 } // namespace pad_view::detail

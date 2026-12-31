@@ -92,7 +92,7 @@ bool TrackedOnly(const std::filesystem::path& dir,int genfit=0)
     const auto stem = (dir/"tracked_study").string();
     {
         TFile file(input.c_str(),"CREATE");
-        TTree tree("tree","TrackTPC");
+        TTree tree("tree","TPCTracking");
         int eventID = 3;
         Ints gen{7}, ids{7,9}, parent{0,7}, primary{7,7}, pdg{211,-13}, links{0,0,0}, n{3}, fitted{1};
         std::vector<std::string> methods{"hough"};

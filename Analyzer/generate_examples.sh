@@ -17,7 +17,7 @@ if [[ ! -x ./LAMPSMC ]]; then
     echo "Build LAMPSMC before generating examples." >&2
     exit 1
 fi
-for tool in TPCTrack HitDisplay ClusterDisplay EventDisplay; do
+for tool in TPCTracking TPCHitSmearingDiagnostics TPCClusterDiagnostics EventDisplay; do
     [[ -x $analyzer/bin/$tool ]] || { echo "Build Analyzer before running the examples." >&2; exit 1; }
 done
 
@@ -35,11 +35,11 @@ for species in pion proton; do
         -f "${base#Out/}.root" > "$base.log" 2>&1 || { tail -30 "$base.log" >&2; exit 1; }
 
     name="${tag}_${species}s"
-    "$analyzer/bin/TPCTrack" "$base.root" -o "${name}_tracked.root" \
+    "$analyzer/bin/TPCTracking" "$base.root" -o "${name}_tracked.root" \
         --set "TRACKING.GenfitGeometry=$out/geometry.root"
-    "$analyzer/bin/HitDisplay" "$base.root" -o "$name.png"
-    "$analyzer/bin/ClusterDisplay" "$base.root" -o "$name.png"
-    "$analyzer/bin/EventDisplay" "$analyzer/out/TPCTrack/${name}_tracked.root" -o "$name.png"
+    "$analyzer/bin/TPCHitSmearingDiagnostics" "$base.root" -o "$name.png"
+    "$analyzer/bin/TPCClusterDiagnostics" "$base.root" -o "$name.png"
+    "$analyzer/bin/EventDisplay" "$analyzer/out/TPCTracking/${name}_tracked.root" -o "$name.png"
 done
 
 echo "Simulation files in $PWD/$out"

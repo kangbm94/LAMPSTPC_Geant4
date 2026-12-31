@@ -6,21 +6,21 @@ ROOT 6 runs the macros directly through Cling. Run the application macros in `An
 
 ## Run the compiled tracker
 
-From the Geant4 `build/` directory, use the compiled tracker for batch processing or live previews. Run the [build and geometry setup](README.md) first. Tracking output goes to `Analyzer/out/TPCTrack/`. Use a fresh output filename for each batch run.
+From the Geant4 `build/` directory, use `TPCTracking` for batch processing and `EventDisplay` for live previews. Run the [build and geometry setup](README.md) first. Tracking output goes to `Analyzer/out/TPCTracking/`. Use a fresh output filename for each batch run.
 
 ```sh
-Analyzer/bin/TPCTrack Out/pions.root --interactive
-Analyzer/bin/TPCTrack Out/pions.root -o hough.root --workers 8 --set TRACKING.Method=hough --set TRACKING.Source=unsmeared --set TRACKING.Resolution=1.5
+Analyzer/bin/EventDisplay Out/pions.root
+Analyzer/bin/TPCTracking Out/pions.root -o hough.root --workers 8 --set TRACKING.Method=hough --set TRACKING.Source=unsmeared --set TRACKING.Resolution=1.5
 ```
 
-The first command opens a live preview. When `pions_tracked.root` already exists, the preview leaves it untouched. Otherwise it writes the tracked file and switches to saved events when processing finishes. The default pad source is `auto`, which selects smeared hits when available.
+The first command reconstructs entries only as you browse them. `DISPLAY.EventDisplayBufferCount` in `param/display.param` sets the maximum number of recent entries kept in memory (default 100). A cache miss reconstructs the requested entry and evicts the least recently used entry if needed. No tracked file is created. The default pad source is `auto`, which selects smeared hits when available.
 
-Each worker reconstructs one event at a time, including clustering, pattern recognition, fitting and truth matching. The main thread handles ROOT I/O and display updates. Output entries follow input order even when workers finish out of order. The worker count must be positive. Set it to `1` for serial execution or set `manager.workers` before calling `TPCAnalysisManager::Run` directly.
+In batch mode, each worker reconstructs one event at a time, including clustering, pattern recognition, fitting and truth matching. The main thread handles ROOT I/O and the optional GenFit correction. Output entries follow input order even when workers finish out of order. The worker count must be positive. Set it to `1` for serial execution or set `manager.workers` before calling `TPCAnalysisManager::Run` directly.
 
 The first pass accepts `following`, `hough` or `hybrid`. Disable the independent secondary search for a first-pass-only comparison.
 
 ```sh
-Analyzer/bin/TPCTrack Out/pions.root -o first_pass.root --set TRACKING.SecondarySearch=false
+Analyzer/bin/TPCTracking Out/pions.root -o first_pass.root --set TRACKING.SecondarySearch=false
 ```
 
 | Stage | `trackMethod` | `patternflag` |
@@ -31,7 +31,7 @@ Analyzer/bin/TPCTrack Out/pions.root -o first_pass.root --set TRACKING.Secondary
 
 Use `tpc_view::Filter("patternflag == 2")` to browse the additional tracks. The flag identifies the reconstruction stage. Geant4 parentage is determined separately during truth matching.
 
-## Cluster recovery in TPCTrack
+## Cluster recovery in TPCTracking
 
 The default pass removes outlying clusters above a combined pull of 4 and refits the helix after each removal. The track retains at least the recognition minimum. Enable propagation to assign free clusters after removal. Only other tracks may claim a rejected cluster in that pass. Set these two switches in the `TRACKING` section.
 
@@ -43,12 +43,12 @@ The default pass removes outlying clusters above a combined pull of 4 and refits
 | true | true | Remove outliers first, then assign free clusters |
 
 ```sh
-Analyzer/bin/TPCTrack Out/mixed.root -o mixed_off.root --set TRACKING.BadClusterRemoval=false
-Analyzer/bin/TPCTrack Out/mixed.root -o mixed_on.root --set TRACKING.PropagationSearch=true
-Analyzer/bin/CompareTPCRefit Analyzer/out/TPCTrack/mixed_off.root Analyzer/out/TPCTrack/mixed_on.root
+Analyzer/bin/TPCTracking Out/mixed.root -o mixed_off.root --set TRACKING.BadClusterRemoval=false
+Analyzer/bin/TPCTracking Out/mixed.root -o mixed_on.root --set TRACKING.PropagationSearch=true
+Analyzer/bin/EventDisplay Analyzer/out/TPCTracking/mixed_on.root Analyzer/out/TPCTracking/mixed_off.root --refit
 ```
 
-The `tracking` metadata records the switches. The `refit` object stores the pass description and prevents a second pass through `RefitTPC`.
+The `tracking` metadata records the switches. The `refit` object stores the pass description.
 
 ## GenFit momentum at the beam axis
 
@@ -64,7 +64,7 @@ Set `TRACKING.GenfitIons=false` for the original pion/proton selection. A nonzer
 
 After fitting, GenFit propagates from the first fitted hit to closest approach to the line x = y = 0. The fitted trajectory determines z and the transverse distance of closest approach. No generator ID, vertex or momentum enters this operation. For displaced tracks, this reference can differ from the production vertex.
 
-A failed proton, antiproton or ion fit gets one fresh attempt with the same hits and direction and a scaled momentum seed. `--set TRACKING.GenfitRetryScale=1` disables the default 1.5× retry. If all hypotheses fail, the nearest band sets the charge for the helix fallback. For GenFit inputs, `RefitTPC` takes the field and covariance from the input and the geometry, PID and retry settings from the current configuration.
+A failed proton, antiproton or ion fit gets one fresh attempt with the same hits and direction and a scaled momentum seed. `--set TRACKING.GenfitRetryScale=1` disables the default 1.5× retry. If all hypotheses fail, the nearest band sets the charge for the helix fallback.
 
 | Track branch | Meaning |
 |---|---|
@@ -83,9 +83,9 @@ A failed proton, antiproton or ion fit gets one fresh attempt with the same hits
 The compiled tracker defaults to GenFit. For the standalone P20 filter, use the following commands from `build/`.
 
 ```sh
-Analyzer/bin/TPCTrack Out/mixed.root -o mixed_kalman.root --set TRACKING.EnergyLossCorrection=kalman
-Analyzer/bin/TPCTrack Out/mixed.root -o mixed_extended_kalman.root --set TRACKING.EnergyLossCorrection=kalman --set TRACKING.PropagationSearch=true
-Analyzer/bin/TPCPerformance Analyzer/out/TPCTrack/mixed_kalman.root
+Analyzer/bin/TPCTracking Out/mixed.root -o mixed_kalman.root --set TRACKING.EnergyLossCorrection=kalman
+Analyzer/bin/TPCTracking Out/mixed.root -o mixed_extended_kalman.root --set TRACKING.EnergyLossCorrection=kalman --set TRACKING.PropagationSearch=true
+Analyzer/bin/TPCPerformance Analyzer/out/TPCTracking/mixed_kalman.root
 ```
 
 Use `FIELD.Bz` for the signed axial field (default 1 T) and `TRACKING.MassGeV` for the mass (default 0). Use the same field in tracking and performance estimation.
@@ -97,7 +97,7 @@ Use `FIELD.Bz` for the signed axial field (default 1 T) and `TRACKING.MassGeV` f
 
 ### Kalman results
 
-The `tracking` metadata records `energyLoss=off` or `energyLoss=kalmanP20V1` with the field and mass setting. `RefitTPC` repeats the correction after cluster recovery. The existing helix, pulls, χ², p-values and cluster votes keep their original definitions. The display shows the corrected momentum as **KF** and draws the global helix.
+The `tracking` metadata records `energyLoss=off` or `energyLoss=kalmanP20V1` with the field and mass setting. The tracker applies the correction after cluster recovery. The existing helix, pulls, χ², p-values and cluster votes keep their original definitions. The display shows the corrected momentum as **KF** and draws the global helix.
 
 | Tracked branch | Meaning |
 |---|---|
@@ -111,14 +111,18 @@ Unavailable values are NaN. For a successful correction, the performance estimat
 
 ## Propagate a fitted track to TPC clusters
 
-From `build/`, inspect a zero-based entry and fitted track index. The first call searches unassigned clusters. The second also includes clusters on other tracks to help inspect possible fragments.
+Click **Propagate** in `EventDisplay` for either live Geant4 input or a saved track. The dashed curve extends the fitted helix. Circles mark free clusters, squares mark clusters on other tracks and crosses show predicted positions in the pad detail. The selected cluster has an outer black ring. Click **Propagate** again to cycle through matches in path order. Changing the event or track refreshes the search. **Refit** opens a separate comparison.
+
+From `build/`, select a zero-based entry and fitted track index. Add `--cluster N` to focus the zoom on a particular candidate.
 
 ```sh
-root -l -b -q 'Analyzer/exe/src/PropagateTPC.C("Analyzer/out/TPCTrack/mixed_secondary.root",3801,14)'
-root -l -b -q 'Analyzer/exe/src/PropagateTPC.C("Analyzer/out/TPCTrack/mixed_secondary.root",3801,14,true,400.,7.,12.)'
+Analyzer/bin/EventDisplay Analyzer/out/TPCTracking/mixed_tracked.root --propagate --entry 3801 --track 14
+Analyzer/bin/EventDisplay Analyzer/out/TPCTracking/mixed_tracked.root --propagate --entry 3801 --track 14 --set TRACKING.IncludeAssigned=true -o matches.png
 ```
 
-The last three arguments give the extension beyond each endpoint, XY tolerance and Z tolerance in mm. Path is signed 3D distance in fit order. Negative values precede the first fitted projection. Values above the measured track length follow the last one. A gap inside the measured span can also produce matches. The track column shows the current assignment, with −1 for free clusters.
+Batch mode saves the snapshot and full text report together under `Analyzer/out/EventDisplay/`. Use `-o matches.txt` for just the report. The first command searches only unassigned clusters. The second also includes clusters assigned to other tracks. Neither changes assignments. The diagnostic works even with `TRACKING.PropagationSearch=false`.
+
+In `param/tracking.param`, `Extension` (400 mm), `XYTolerance` (7 mm) and `ZTolerance` (12 mm) set the search limits. Path is signed 3D distance in fit order. Negative values precede the first fitted projection. Values above the measured track length follow the last one. A gap inside the measured span can also produce matches. The track column shows the current assignment, with −1 for free clusters.
 
 `TPCHitPropagator::Find` projects each cluster onto the fitted transverse circle and selects the turn closest in Z within the allowed path. It accepts a score `hypot(dXY / xyTolerance, dZ / zTolerance) <= 1`. Here dZ is measured minus predicted Z. Multiple candidates may share a layer or compete for one cluster. The search ignores truth and keeps assignments and fits unchanged.
 
@@ -126,45 +130,25 @@ For layer predictions, call `propagator.Crossings(track, radiusMM)` to get posit
 
 Run `root -l -b -q 'Analyzer/tests/HitPropagationTest.C()'` to check both helix senses, turns, tangencies, path limits and cluster filtering.
 
-### Compare a single refit pass
+### Inspect a cluster refit
 
-Start from a tracking file with pattern flags and no previous recovery pass. This example uses the helix momentum so the interpreted refit can run without GenFit. For files with a GenFit correction use the compiled `Analyzer/bin/RefitTPC`.
-
-```sh
-Analyzer/bin/TPCTrack Out/mixed.root -o mixed_secondary.root --set TRACKING.BadClusterRemoval=false --set TRACKING.EnergyLossCorrection=off
-root -l -b -q 'Analyzer/exe/src/RefitTPC.C("Analyzer/out/TPCTrack/mixed_secondary.root","Out/mixed_refit.root")'
-root -l -b -q 'Analyzer/exe/src/CompareTPCRefit.C("Analyzer/out/TPCTrack/mixed_secondary.root","Out/mixed_refit.root",1.)'
-Analyzer/bin/TPCPerformance Out/mixed_refit.root
-```
-
-The optional refit arguments after the output are extension, XY tolerance and Z tolerance in mm (400, 7, 12), followed by `badClusterRemoval=true`, `maxClusterPull=4.` and `assign=false`. Assignment uses the latest fitted helix. Each free cluster goes to the lowest score, with the lower track index breaking ties. The pass orders additions by signed path and runs the existing χ² fit once per extended track. A failed fit or a path gap of at least half a turn leaves the last valid fit untouched. Track indices are preserved. Ownership votes and cluster quality are recomputed after fitting.
-
-`CompareTPCRefit.C` takes the original file, refitted file and field in tesla. It needs embedded electron-mode truth. Outputs under `figs/<refitted-stem>_` include a comparison PNG and CSV, individual changed tracks and primary match changes. Momentum resolution is half the 16th-to-84th percentile range of (fitted − generated) / generated momentum. The paired plots show the fraction below each absolute error limit. A higher curve means more tracks within that limit. Secondary Hough means pattern flag 2 regardless of particle ancestry.
-
-Run `root -l -b -q 'Analyzer/tests/ClusterRefitTest.C()'` to test competing claims, signed ordering, energy updates and rollback.
-
-### Display a refitted track
-
-Pick an entry and track index from `figs/mixed_refit_changed.csv`. From `build/`, compare the original and refitted trajectories at the same pad location.
+From `build/`, open the live simulation or a saved result.
 
 ```sh
-root -l 'Analyzer/exe/src/DisplayRefitTPC.C("Out/mixed_refit.root",3801,14)'
+Analyzer/bin/EventDisplay Out/mixed.root --entry 0 --track 0 --refit
+Analyzer/bin/EventDisplay Analyzer/out/TPCTracking/mixed_on.root --refit -o comparison.png
 ```
 
-The box on the event map marks the two 100 × 100 mm views. A gray ring marks the cluster before recovery. Green marks an addition and red marks a removal. The default focus is the first changed cluster by index. The optional fourth argument saves a figure, the fifth overrides the original file recorded in `beforeRefit`, and the sixth selects a specific changed cluster.
+Click **Refit** in the main window to open the synchronized event map and two 100 × 100 mm views. The rings mark the same cluster before and after recovery. Green indicates addition, red indicates removal and gray indicates no change. Click **Refit** again to advance through changed clusters. Use `--cluster N` to focus on a particular cluster of the selected track. Changing the event or track in the main window also updates the comparison.
 
-```sh
-root -l -b -q 'Analyzer/exe/src/DisplayRefitTPC.C("Out/mixed_refit.root",3801,14,"figs/refit_3801.png","",376)'
-```
-
-For interactive pad inspection and the longitudinal plot, open `root -l 'Analyzer/exe/src/DisplayTPC.C("Out/mixed_refit.root",3801,14)'`.
+Live events retain the initial helix fit. For saved results, the viewer can read a matching baseline as the second file or follow a recorded `beforeRefit` path. Otherwise it replays the initial reconstruction for the selected entry using the saved settings. If the file had no recovery pass, the display tries the configured removal and assignment in memory. To persist changes, run `TPCTracking` on the simulation with those settings.
 
 ## Cascade reconstruction
 
-`ReconstructXi.C` reads a completed tracking file. It uses `TPCHelixTrack` for propagation, charge sign and momentum, and the tracker’s cluster-vote matching rules for the daughter study. The reconstruction code lives in `include/XiReconstruction.hh` and `src/XiReconstruction.cc`. Only the cascade macro loads it. From `build/`, run
+`XiReconstruction.C` reads a completed tracking file. It uses `TPCHelixTrack` for propagation, charge sign and momentum, and the tracker’s cluster-vote matching rules for the daughter study. The reconstruction code lives in `include/XiReconstruction.hh` and `src/XiReconstruction.cc`. Only the cascade macro loads it. From `build/`, run
 
 ```sh
-root -l -b -q 'Analyzer/exe/src/ReconstructXi.C("Out/xi_tracked.root","Out/xi_candidates.root",1.0,10.,0.015,0.025)'
+root -l -b -q 'Analyzer/exe/src/XiReconstruction.C("Out/xi_tracked.root","Out/xi_candidates.root",1.0,10.,0.015,0.025)'
 ```
 
 Arguments after the input are the output filename (default `<stem>_xi.root`), axial field in tesla, maximum distance of closest approach in mm, Λ and Ξ mass half-windows in GeV/c², and optional `pidAmbiguity`, `pidScale` and `baryonSearch`. Use the signed field from the simulation. To use the same algorithm in memory, pass the fitted tracks to `xi_reco::Reconstruct(event.tracks, bz)`.
@@ -196,10 +180,10 @@ Truth matching follows candidate building. The efficiency denominator includes a
 
 ### Cascade efficiency
 
-Run the diagnostic in a fresh ROOT session from `build/`. Supply an electron-mode TPCTrack file with one generated Ξ⁻ and anti-Ξ⁺ per event. The second argument is the axial field in tesla.
+Run the diagnostic in a fresh ROOT session from `build/`. Supply an electron-mode TPCTracking file with one generated Ξ⁻ and anti-Ξ⁺ per event. The second argument is the axial field in tesla.
 
 ```sh
-root -l -b -q 'Analyzer/exe/src/XiEfficiency.C("Out/xi_tracked.root",1.0)'
+root -l -b -q 'Analyzer/exe/src/XiReconstructionEfficiency.C("Out/xi_tracked.root",1.0)'
 ```
 
 The macro reruns the default cascade selection on stored fits. Its optional third argument sets `baryonSearch` in mm. It counts each generated parent and pair once, even when multiple candidates match. The angular efficiencies in `figs/xi_tracked_xi_efficiency.png` use charged chains as denominators. The pair requires both chains in the same event.
@@ -208,34 +192,16 @@ For displaced tracks, `d0Gen` in `daughters` and the CSV columns ending in `D0Ge
 
 The companion CSV lists the last cut passed per parent. Daughter diagnostics apply only to complete charged chains. `PadLayers` counts distinct layers with any contributed electrons. `OwnedLayers` counts layers with a winning cluster vote. For a missing fit, `noPads`, `short` and `fewOwned` flag missing signal or insufficient layers at the pad or ownership stage. `mixed` means at least one owned cluster entered a track but no track voted for the daughter. `unused` means no owned cluster entered a track. `unfitted` indicates an owned track with no successful fit. `MinAbsDpOverP` is the smallest absolute fractional momentum error among fits passing charge and PID.
 
-### Compare secondary Hough for Ξ reconstruction
-
-From `build/`, track the same electron-mode Ξ sample twice. Keep the hybrid primary search in both runs. Skip the second command if you already have the corresponding default `xi_tracked.root`.
-
-```sh
-Analyzer/bin/TPCTrack Out/xi.root -o xi_hough_off.root --set TRACKING.Source=smeared --set TRACKING.SecondarySearch=false
-Analyzer/bin/TPCTrack Out/xi.root --set TRACKING.Source=smeared
-root -l -b -q 'Analyzer/exe/src/CompareXiHough.C("Analyzer/out/TPCTrack/xi_hough_off.root","Analyzer/out/TPCTrack/xi_tracked.root",1.0)'
-```
-
-Pass the off file first, then the on file and the axial field in tesla. The macro checks tracking settings, generated tracks and primary fits. It reruns the same Ξ selection on both inputs. Only the second input can have appended free-circle Hough tracks (`patternflag=2`).
-
-The output prefix is `figs/<on-file-stem>_xi_hough`.
-
-- The PNG compares efficiencies and shows Λ proton and antiproton fit efficiency versus generated |d₀| with 68% Wilson intervals.
-- The CSV counts unique parents, pair events and fitted daughters gained or lost. Charged chains require all three charged daughters. Sampled rows require electron contributions on at least `minClusters` distinct pad layers per relevant daughter. Pair combinations in the last two rows can include multiple candidates per event.
-- The `_events.csv` file lists entries where either parent changed selection stage. Filter for `pairOff=0` and `pairOn=1` to inspect recovered pairs. The last two columns list daughter roles filled by secondary tracks across all matched candidates in the Ξ mass window. Use the entry number in the event display.
-
 ### Cascade event display
 
 From `build/`, open the saved reconstruction or export one zero-based tracking entry.
 
 ```sh
-root -l 'Analyzer/exe/src/DisplayXi.C("Out/xi_candidates.root",0)'
-root -l -b -q 'Analyzer/exe/src/DisplayXi.C("Out/xi_candidates.root",29,"figs/xi_29.png")'
+root -l 'Analyzer/exe/src/XiEventDisplay.C("Out/xi_candidates.root",0)'
+root -l -b -q 'Analyzer/exe/src/XiEventDisplay.C("Out/xi_candidates.root",29,"figs/xi_29.png")'
 ```
 
-`DisplayXi` reads the TPCTrack file named in the reconstruction and also checks beside the reconstruction file. If you renamed the tracked file, supply its path as argument four. The display joins candidates by event ID and reads the saved helices. Generated information requires Geant4 truth in the tracked file.
+`XiEventDisplay` reads the TPCTracking file named in the reconstruction and also checks beside the reconstruction file. If you renamed the tracked file, supply its path as argument four. The display joins candidates by event ID and reads the saved helices. Generated information requires Geant4 truth in the tracked file.
 
 - **Event** steps through all entries, including misses. **Pair >** skips to the next event containing a reconstructed pair.
 - **Group** cycles through available pairs, individual cascades and V0 (Λ or anti-Λ) hypotheses. **Cand** steps through that group in file order. The sidebar gives zero-based candidate indices.
@@ -247,12 +213,12 @@ Blue marks the Ξ⁻ chain and orange the anti-Ξ⁺ chain. Circles mark Ξ deca
 
 ## TPC performance
 
-Use a completed `TPCTrack` file reconstructed from smeared electron-mode pads. Tracking embeds the [electron owners and production tracks](../README.md#geant4-truth-in-electron-mode) needed for both voting methods. The estimator reads the saved cluster and electron votes directly. It accepts only a tracked file with embedded truth. If an older file lacks these branches, rerun `TPCTrack` to create a new tracked file.
+Use a completed `TPCTracking` file reconstructed from smeared electron-mode pads. Tracking embeds the [electron owners and production tracks](../README.md#geant4-truth-in-electron-mode) needed for both voting methods. The estimator reads the saved cluster and electron votes directly. It accepts only a tracked file with embedded truth. If an older file lacks these branches, rerun `TPCTracking` to create a new tracked file.
 
 ```sh
-Analyzer/bin/TPCPerformance Analyzer/out/TPCTrack/pions_tracked.root --mode elementary
-Analyzer/bin/TPCPerformance Analyzer/out/TPCTrack/mixed_ions_tracked.root --mode ion
-Analyzer/bin/TPCPerformance Analyzer/out/TPCTrack/pions_tracked.root --set PERFORMANCE.Policy=electron -o comparison.root
+Analyzer/bin/TPCPerformance Analyzer/out/TPCTracking/pions_tracked.root --mode elementary
+Analyzer/bin/TPCPerformance Analyzer/out/TPCTracking/mixed_ions_tracked.root --mode ion
+Analyzer/bin/TPCPerformance Analyzer/out/TPCTracking/pions_tracked.root --set PERFORMANCE.Policy=electron -o comparison.root
 ```
 
 Choose `cluster` or `electron` voting with `PERFORMANCE.Policy`. Set `FIELD.Bz` to the transport field in tesla. The estimator writes results under `Analyzer/out/TPCPerformance/` and [generator distributions](#generator-distributions), resolution, efficiency, fit quality and energy loss plots under its `figs/` directory. Choose a fresh output name for each run.
@@ -294,10 +260,10 @@ Both ratios are fractions. An unresolved track owner gives NaN for both. An elec
 
 ### Single-cluster position resolution
 
-Run the following from `build/` on a tracked file. The optional second file enables a paired comparison with the same events after `RefitTPC`.
+Run the following from `build/` on a tracked file. The optional second file enables a paired comparison with the same events after enabling cluster recovery in `TPCTracking`.
 
 ```sh
-root -l -b -q 'Analyzer/exe/src/TPCPositionResolution.C("Analyzer/out/TPCTrack/mixed_secondary.root","Out/mixed_refit.root")'
+root -l -b -q 'Analyzer/exe/src/TPCPositionResolution.C("Analyzer/out/TPCTracking/mixed_off.root","Analyzer/out/TPCTracking/mixed_on.root")'
 ```
 
 The remaining arguments are the sampling stride (25), readout Z in mm (−600) and maximum events (0 for all). The fixed random seed selects each original cluster with probability 1/stride on fitted tracks of at least six clusters. Use stride 1 for every point. All newly assigned clusters are studied separately. The paired comparison drops a point from both stages if either leave-one-out fit fails.
@@ -314,7 +280,7 @@ The helix fitted without the cluster determines two unsigned angles at the trans
 
 The last two optional macro arguments are the transverse and longitudinal diffusion coefficients in mm/√cm (defaults 0.120 and 0.300). The single-electron RMS is D √(driftMM / 10), per transverse coordinate or along Z. Use the coefficients and readout position from your simulation. They provide a reference curve only. The measured cluster widths include pad sampling, charge sharing, track angle and fit effects.
 
-To check diffusion independently in electron mode, run `root -l -b -q 'Analyzer/exe/src/CheckTPCDiffusion.C("Out/mixed.root")'` on the **simulation** file. This optional check matches each cloud centroid to its raw step and weights its squared displacement by the generated electron count to recover the single-electron variance. The comparison with the stored diffusion settings goes to `figs/mixed_diffusion.csv`. The position estimator itself uses only tracked files.
+In `TPCClusterDiagnostics`, click **Diffusion** to compare transverse and longitudinal RMS widths with the diffusion model in 100 mm drift bins. This reads all events in the original simulation. With tracked input, the matching Geant4 file must still be accessible. The electron mode scales each centroid displacement by √N before calculating the RMS. Single-hit mode uses the displacement directly. A batch snapshot also writes `*_diffusion.png` and `*_diffusion.csv` beside the main plot for PNG output.
 
 ### Momentum resolution
 
@@ -359,11 +325,11 @@ After adopting a new table in `include/TPCDEdxBands.inc`, rebuild with `cmake --
 
 `TPCPerformance` recomputes two automatic pre-fit decisions from the tracked file. The `tracks` and `primaries` trees store `pidDEdxPdg` and `pidCombinedPdg` as signed PDG codes. Zero means unavailable. Combined PID requires both dE/dx and TOF. The study uses `GenfitIons` to choose the hypothesis set and compares both estimators even when timing was disabled during tracking. The `*_pid_combined.png` matrices compare the same matched tracks, normalized by generated species. `pidDEdxMatched` and `pidCombinedMatched` store counts and `pidCombinedFailed` counts missing decisions by species. These plots include all events. For an independent comparison on the calibration samples select `eventID%2==1 && pidCombinedPdg!=0`.
 
-Running `TPCPerformance` preserves the original GenFit assignments. The `*_ion_pid.png` panel describes those stored fits. Run `TPCTrack` with a fresh output name to apply the new criteria during fitting. The `tracking` metadata records the PID calibration, timing switch and resolution.
+Running `TPCPerformance` preserves the original GenFit assignments. The `*_ion_pid.png` panel describes those stored fits. Run `TPCTracking` with a fresh output name to apply the new criteria during fitting. The `tracking` metadata records the PID calibration, timing switch and resolution.
 
 #### PID score plots
 
-Use `bin/TPCPerformance out/TPCTrack/ions_tracked.root --mode ion -o ions_scores.root` from `Analyzer/`. Look in `out/TPCPerformance/figs/` for these figures.
+Use `bin/TPCPerformance out/TPCTracking/ions_tracked.root --mode ion -o ions_scores.root` from `Analyzer/`. Look in `out/TPCPerformance/figs/` for these figures.
 
 | Filename suffix | What to read |
 |---|---|
@@ -406,8 +372,8 @@ These rates exclude unmatched primaries and invalid measurements. They describe 
 Run from `Analyzer/` with a fresh output name. The default Gaussian timing resolution is **300 ps** per hit. Set `TOFSigmaPs` in `param/performance.param` or override it on the command line. Zero disables smearing.
 
 ```sh
-bin/TPCPerformance out/TPCTrack/mixed_tracked.root -o mixed_tof.root
-bin/TPCPerformance out/TPCTrack/ions_tracked.root --mode ion --set PERFORMANCE.TOFSigmaPs=300 -o ions_tof.root
+bin/TPCPerformance out/TPCTracking/mixed_tracked.root -o mixed_tof.root
+bin/TPCPerformance out/TPCTracking/ions_tracked.root --mode ion --set PERFORMANCE.TOFSigmaPs=300 -o ions_tof.root
 ```
 
 Open `out/TPCPerformance/figs/<stem>_tof_separation.png`. The first panel shows mass squared versus signed fitted p/q, with q in units of e. The second shows β in elementary mode and m²/q² in ion mode. The latter allows comparison without assuming a charge magnitude.
@@ -444,7 +410,7 @@ Tracks parallel to z have no azimuth.
 
 ### Helix and GenFit performance
 
-From `build/`, run `Analyzer/bin/TPCPerformance Analyzer/out/TPCTrack/mixed_tracked.root -o mixed_comparison.root`
+From `build/`, run `Analyzer/bin/TPCPerformance Analyzer/out/TPCTracking/mixed_tracked.root -o mixed_comparison.root`
 with a fresh output name. Find the figures in `Analyzer/out/TPCPerformance/figs/`.
 
 - `*_resolution.png` overlays helix (blue circles) and GenFit (orange triangles)
@@ -484,13 +450,17 @@ stored as `genfitResolutionCanvas` and the paired fractional widths as
 - `primaries` holds one row per eligible primary. Use `eventID` and `trackID` for identity. `recoIndex=-1` denotes a miss, with NaN fitted quantities. The tree also records `nCandidates`, `pdg`, `charge`, `pGen`, `cosTheta`, `pFit`, `deltaPOverP`, `length` and `nClusters`.
 - `efficiency`, `efficiencyVsP`, `efficiencyVsCosTheta` and `efficiency2D` retain passed and total histograms. `resolution68` and `medianBias` are fractions. `resolutionVs*` graphs use percent and `matchesVs*` histograms give bin counts.
 
+## Inspect hit smearing
+
+Run `Analyzer/bin/TPCHitSmearingDiagnostics Out/pions.root` from `build/`. The residual window shows smeared minus original raw coordinates in mm for all hits in the current event and the selected Geant4 track. It uses the saved raw source index to match electron centroids and the corresponding hit index for single-hit smearing. Event and track navigation refresh the histograms. With `-o event.png`, the residuals go to `event_residuals.png`.
+
 ## Inspect pad clustering
 
 From `build/`, use the first command for the full event or the second to open diagnostics for a specific cluster.
 
 ```sh
-root ./Analyzer/exe/src/DisplayClusters.C
-root -l 'Analyzer/exe/src/DisplayClusters.C("Out/pions.root",0,178,15.,true,"auto")'
+root ./Analyzer/exe/src/TPCClusterDiagnostics.C
+root -l 'Analyzer/exe/src/TPCClusterDiagnostics.C("Out/pions.root",0,178,15.,true,"auto")'
 ```
 
 Arguments are input file, zero-based entry, cluster index (−1 opens the monitor), maximum pairwise Z gap in mm, cross-sector flag, pad source and optional PNG path. The PNG captures the requested view. The default input is `Out/pions.root`. On Geant4 input, `auto` prefers smeared pad hits. Tracked input uses the stored pad samples and reclusters with the supplied settings.
@@ -524,10 +494,10 @@ The scan uses the block of 1,000 entries containing the current event, shortened
 To save the views and interval statistics from `Analyzer/`, run
 
 ```sh
-bin/ClusterDisplay out/TPCTrack/mixed_tracked.root --batch -o mixed_protons.png
+bin/TPCClusterDiagnostics out/TPCTracking/mixed_tracked.root --batch -o mixed_protons.png
 ```
 
-Under `out/ClusterDisplay/`, this writes `mixed_protons.png`, `mixed_protons_charge.png`, `mixed_protons_drift.png` and `mixed_protons_drift.csv`. The CSV reports counts before and after sampling, the mean largest pad fraction per cluster and the mean fraction for pads with offsets in [−0.25, 0.25) mm. The ROOT macro uses the same suffixes when given an output path.
+Under `out/TPCClusterDiagnostics/`, this writes `mixed_protons.png`, `mixed_protons_charge.png`, `mixed_protons_drift.png` and `mixed_protons_drift.csv`. The diffusion plot and table are also saved when the original Geant4 data are available. The CSV reports counts before and after sampling, the mean largest pad fraction per cluster and the mean fraction for pads with offsets in [−0.25, 0.25) mm. The ROOT macro uses the same suffixes when given an output path.
 
 ### How the monitor counts clusters
 
@@ -547,16 +517,16 @@ On tracked input the monitor reads the stored raw coordinates and uses the elect
 
 For example, hits on three consecutive pads at Z = 0, 12 and 22 mm form one cluster with a 15 mm cut. The two gaps are 12 and 10 mm. A 10 mm cut leaves the first hit separate and joins the other two.
 
-The controls leave files and running fits unchanged. For a different pair cut, run `Analyzer/bin/TPCTrack Out/pions.root -o pions_8mm.root --set TRACKING.MaxZSpan=8`.
+The controls leave files and running fits unchanged. For a different pair cut, run `Analyzer/bin/TPCTracking Out/pions.root -o pions_8mm.root --set TRACKING.MaxZSpan=8`.
 
 ## Interactive track display
 
-Use `DisplayTPC.C` to browse completed tracking results with the same viewer as `Analyzer/bin/TPCTrack`. It reads the saved fits without running pattern recognition or rewriting the file. From `build/`, open an interactive session or save one event in batch mode.
+Use `DisplayTPC.C` to browse completed tracking results with the same viewer as `Analyzer/bin/EventDisplay`. It reads the saved fits without running pattern recognition or rewriting the file. From `build/`, open an interactive session or save one event in batch mode.
 
 ```bash
-root -l 'Analyzer/exe/src/DisplayTPC.C("Analyzer/out/TPCTrack/pions_tracked.root",0,0)'
+root -l 'Analyzer/exe/src/DisplayTPC.C("Analyzer/out/TPCTracking/pions_tracked.root",0,0)'
 mkdir -p figs
-root -l -b -q 'Analyzer/exe/src/DisplayTPC.C("Analyzer/out/TPCTrack/pions_tracked.root",0,0,"figs/track.png")'
+root -l -b -q 'Analyzer/exe/src/DisplayTPC.C("Analyzer/out/TPCTracking/pions_tracked.root",0,0,"figs/track.png")'
 ```
 
 The first argument is the tracked file. Optional arguments select the zero-based entry and reconstructed track index (both default to 0), followed by an image path. Omit `-b -q` for the interactive controls. Use **Inspect Z** to open pad diagnostics near the zoom center.
@@ -596,7 +566,7 @@ Ownership requires saved electron-mode votes. An unresolved track has a tie for 
 
 ## Code layout
 
-- The ROOT macros in `exe/src/` handle arguments, opening views and saving output. `Analyzer/bin/TPCTrack` also manages live previews and batch reconstruction.
+- The ROOT macros in `exe/src/` handle arguments, opening views and saving output. `Analyzer/bin/TPCTracking` manages batch reconstruction. `Analyzer/bin/EventDisplay` handles interactive tracking.
 - `include/LoadAnalyzer.hh` loads the shared implementations once per ROOT session. Keep persistent canvases and callbacks in `src/` so they survive repeated macro calls.
 - `include/TPCAnalysisManager.hh` declares the event, fit and finalization stages. `src/TPCHelixTrack.cc` initializes seeds and `src/TPCTrackFit.cc` fits them.
 - `include/TPCPatternRecognition.hh` declares both finders. Their algorithms remain in `src/TPCHoughTransform.cc` and `src/TPCTrackFollowing.cc`.
@@ -626,11 +596,11 @@ Minuit2 minimizes `Σ [(Δr / σXY)² + (Δz / σZ)²]`. Here Δr is the circle-
 The `TRACKING.Resolution` setting scales both widths. With `TRACKING.AdaptiveResolution=false` it sets the common coordinate uncertainty in mm for the single-pass closest-point 3D fit.
 
 ```sh
-Analyzer/bin/TPCTrack Out/mixed.root -o adaptive.root
-Analyzer/bin/TPCTrack Out/mixed.root -o constant.root --set TRACKING.AdaptiveResolution=false
+Analyzer/bin/TPCTracking Out/mixed.root -o adaptive.root
+Analyzer/bin/TPCTracking Out/mixed.root -o constant.root --set TRACKING.AdaptiveResolution=false
 ```
 
-`RefitTPC` and the leave-one-out estimator read the fit model and settings from the `tracking` metadata. Files without a model tag use the original constant resolution. Re-run tracking to apply the new model to earlier data.
+The refit view and the leave-one-out estimator read the fit model and settings from the `tracking` metadata. Files without a model tag use the original constant resolution. Re-run tracking to apply the new model to earlier data.
 
 Compare `trackSeedChi2` and `trackChi2` using the same final weights. Each fit has `trackNdf = 2N − 5` for N clusters. A successful minimization sets `trackFitted=1`. On failure the seed is retained with `trackFitted=0`, `trackNdf=0` and `trackChi2=NaN`.
 

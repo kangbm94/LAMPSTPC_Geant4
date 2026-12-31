@@ -106,21 +106,22 @@ void TPCAnalysisManager::InitializeGenfit()
     liveGenfit_=OpenGenfit();
 }
 
-void TPCAnalysisManager::Process(TPCEvent& event) const
+void TPCAnalysisManager::Process(TPCEvent& event, std::vector<TPCHelixTrack>* beforeRefit) const
 {
     auto manager=OpenGenfit();
-    Reconstruct(event);
+    Reconstruct(event,beforeRefit);
 #ifdef LAMPS_HAS_GENFIT
     if (manager) manager->Process(event);
 #endif
 }
 
-void TPCAnalysisManager::Reconstruct(TPCEvent& event) const
+void TPCAnalysisManager::Reconstruct(TPCEvent& event, std::vector<TPCHelixTrack>* beforeRefit) const
 {
     event.clusters = clustering.Run(event.hits);
     event.tracks = recognition.Run(event.clusters);
     secondarySearch.Run(event.clusters,event.tracks,recognition.options);
     fit.Run(event.clusters,event.tracks);
+    if (beforeRefit) *beforeRefit=event.tracks;
     finalization.Run(event.clusters,event.tracks,fit,recognition.options.minClusters);
     event.Associate();
     if (energyLoss.enabled) energyLoss.Run(event.clusters,event.tracks,fit);
@@ -159,7 +160,7 @@ std::string TPCAnalysisManager::DefaultOutput(const std::string& input)
 }
 
 void TPCAnalysisManager::Run(const std::string& input, const std::string& output,
-                             const std::string& source, const std::function<void()>& poll) const
+                             const std::string& source) const
 {
     if (!energyLoss.Valid()) throw std::invalid_argument("Invalid Kalman field or mass");
     if (workers < 1) throw std::invalid_argument("Tracking requires at least one worker");
@@ -210,8 +211,6 @@ void TPCAnalysisManager::Run(const std::string& input, const std::string& output
                 while (next < total && pending.size() < 2u*active)
                     pending.emplace_back(pool.Submit(*this,reader.Read(next++)));
                 auto& first = pending.front();
-                while (poll && first.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout)
-                    poll();
                 event = first.get();
                 pending.pop_front();
                 // TruthWriter reads its generator, raw and TOF branches lazily.
@@ -249,7 +248,6 @@ void TPCAnalysisManager::Run(const std::string& input, const std::string& output
                 std::cout << std::endl;
                 lastReport = now;
             }
-            if (poll) poll();
         }
         out->cd();
         std::ostringstream config;
